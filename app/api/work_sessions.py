@@ -17,6 +17,7 @@ Minutes = Annotated[int, Field(ge=0)]
 class WorkSessionStart(BaseModel):
     node_id: PyObjectId
     focus_at_start: Focus
+    suggestion_id: PyObjectId | None = None
 
 
 # minutes defaults to the timer's elapsed time; send it to correct that.
@@ -43,7 +44,9 @@ async def get_active_work_session() -> ActiveWorkSession | None:
 
 @router.post("/start", status_code=status.HTTP_201_CREATED)
 async def start_work_session(body: WorkSessionStart) -> WorkSession:
-    return await work_sessions.start_work_session(body.node_id, body.focus_at_start)
+    return await work_sessions.start_work_session(
+        body.node_id, body.focus_at_start, body.suggestion_id
+    )
 
 
 @router.post("/{work_session_id}/end")

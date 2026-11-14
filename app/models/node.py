@@ -74,6 +74,11 @@ class Node(AppDBModel):
         return [cls.model_validate(document) async for document in cursor]
 
     @classmethod
+    async def list_open(cls) -> list[Self]:
+        cursor = db[cls.COLLECTION].find({"status": NodeStatus.OPEN})
+        return [cls.model_validate(document) async for document in cursor]
+
+    @classmethod
     async def list_for_goal(cls, goal_id: ObjectId) -> list[Self]:
         cursor = db[cls.COLLECTION].find({"goal_id": goal_id})
         return [cls.model_validate(document) async for document in cursor]

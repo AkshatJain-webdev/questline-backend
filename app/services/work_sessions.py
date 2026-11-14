@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.models.node import Focus, Node, NodeStatus, TimeDriftReason
 from app.models.prerequisite import Prerequisite
+from app.models.suggestion import Suggestion
 from app.models.work_session import WorkSession, WorkSessionOutcome
 from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
@@ -63,15 +64,20 @@ async def _finish_node(
     await recompute_statuses([node.id])
 
 
-async def start_work_session(node_id: ObjectId, focus_at_start: Focus) -> WorkSession:
+async def start_work_session(
+    node_id: ObjectId, focus_at_start: Focus, suggestion_id: ObjectId | None
+) -> WorkSession:
     node = await _get_open_node(node_id)
     if await WorkSession.get_active() is not None:
         raise ConflictError("A timer is already running; end it first")
+    if suggestion_id is not None and not await Suggestion.set_chosen_node(suggestion_id, node.id):
+        raise NotFoundError(f"Suggestion {suggestion_id} not found")
 
     work_session = WorkSession(
         node_id=node.id,
         goal_id=node.goal_id,
         focus_at_start=focus_at_start,
+        suggestion_id=suggestion_id,
         timer_started_at=datetime.now(UTC),
     )
     await Node.replace(node.model_copy(update={"status": NodeStatus.IN_PROGRESS}))

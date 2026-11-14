@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import goals, nodes, prerequisites, work_sessions
+from app.api import goals, nodes, picker, prerequisites, work_sessions
 from app.config import settings
 from app.db import client, lifespan
 from app.services.errors import AppError, handle_app_error
@@ -15,6 +15,7 @@ app.add_middleware(
 )
 app.include_router(goals.router, prefix="/api")
 app.include_router(nodes.router, prefix="/api")
+app.include_router(picker.router, prefix="/api")
 app.include_router(prerequisites.router, prefix="/api")
 app.include_router(work_sessions.router, prefix="/api")
 # Starlette types every handler as taking Exception, though this one only ever gets an AppError.

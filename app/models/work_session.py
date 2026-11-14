@@ -30,6 +30,8 @@ class WorkSession(AppDBModel):
     note: str = ""
     # The energy level chosen on Today; empty for time logged by hand.
     focus_at_start: Focus | None = None
+    # The picker call that led here, if the node was started from a Today card.
+    suggestion_id: PyObjectId | None = None
     timer_started_at: datetime | None = None
     timer_ended_at: datetime | None = None
 
@@ -38,6 +40,16 @@ class WorkSession(AppDBModel):
     async def get_active(cls) -> Self | None:
         document = await db[cls.COLLECTION].find_one({"logged_at": None})
         return cls.model_validate(document) if document else None
+
+    @classmethod
+    async def list_logged_since(cls, since: datetime) -> list[Self]:
+        cursor = db[cls.COLLECTION].find({"logged_at": {"$gte": since}})
+        return [cls.model_validate(document) async for document in cursor]
+
+    # Goals that have ever had a work session, running or finished.
+    @classmethod
+    async def list_worked_goal_ids(cls) -> list[ObjectId]:
+        return await db[cls.COLLECTION].distinct("goal_id")
 
     @classmethod
     async def delete_for_nodes(cls, node_ids: list[ObjectId]) -> None:

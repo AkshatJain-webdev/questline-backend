@@ -1,0 +1,101 @@
+from collections import Counter
+from datetime import datetime
+
+from bson import ObjectId
+
+from app.models.goal import Goal
+from app.models.node import Focus, Node
+from app.models.work_session import WorkSession
+
+FOCUS_LEVELS = [Focus.LOW, Focus.MEDIUM, Focus.DEEP]
+# A node may run a little over the time available.
+MINUTES_SLACK = 1.25
+# Idle days stop adding neglect after a week, so only the last week of work sessions is needed.
+NEGLECT_WINDOW_DAYS = 7
+# Stands in for the Thompson-sampling draw until the bandit arrives in M7.
+BANDIT_SAMPLE_STUB = 0.5
+CARD_COUNT = 5
+MAX_CARDS_PER_GOAL = 2
+QUICK_OPTION_MAX_MINUTES = 15
+NEGLECTED_REASON_MIN_DAYS = 3
+
+
+def is_candidate(
+    node: Node,
+    goal: Goal,
+    focus: Focus,
+    minutes_available: int,
+    avoid_goal_ids: list[ObjectId],
+) -> bool:
+    return (
+        FOCUS_LEVELS.index(node.focus) <= FOCUS_LEVELS.index(focus)
+        and node.est_minutes <= minutes_available * MINUTES_SLACK
+        and goal.id not in avoid_goal_ids
+        and not goal.archived
+    )
+
+
+def days_idle(goal_last_week_work_sessions: list[WorkSession], now: datetime) -> int:
+    logged_times = [
+        work_session.logged_at
+        for work_session in goal_last_week_work_sessions
+        if work_session.logged_at is not None
+    ]
+    if not logged_times:
+        return NEGLECT_WINDOW_DAYS
+    return min((now - max(logged_times)).days, NEGLECT_WINDOW_DAYS)
+
+
+def neglect_multiplier(
+    goal: Goal, goal_last_week_work_sessions: list[WorkSession], now: datetime
+) -> float:
+    week_deficit = 0.0
+    if goal.weekly_min_minutes > 0:
+        minutes_last_week = sum(
+            work_session.minutes or 0 for work_session in goal_last_week_work_sessions
+        )
+        missing_minutes = max(0, goal.weekly_min_minutes - minutes_last_week)
+        week_deficit = missing_minutes / goal.weekly_min_minutes
+    idle = days_idle(goal_last_week_work_sessions, now)
+    return 1 + 0.12 * idle + 0.5 * week_deficit
+
+
+# Interview boost (M9), review urgency (M6) and best hours (M7) are left out at their neutral values.
+def picker_score(neglect: float) -> float:
+    return BANDIT_SAMPLE_STUB * neglect
+
+
+def is_quick_option(node: Node) -> bool:
+    return node.focus == Focus.LOW and node.est_minutes <= QUICK_OPTION_MAX_MINUTES
+
+
+def choose_cards(ranked_candidates: list[Node]) -> list[Node]:
+    cards: list[Node] = []
+    cards_per_goal: Counter[ObjectId] = Counter()
+    for node in ranked_candidates:
+        if len(cards) == CARD_COUNT:
+            break
+        if cards_per_goal[node.goal_id] == MAX_CARDS_PER_GOAL:
+            continue
+        cards.append(node)
+        cards_per_goal[node.goal_id] += 1
+
+    # There should always be something small to do, even on a bad day.
+    if any(is_quick_option(card) for card in cards):
+        return cards
+    quick_option = next((node for node in ranked_candidates if is_quick_option(node)), None)
+    if quick_option is None:
+        return cards
+    if len(cards) == CARD_COUNT:
+        cards[-1] = quick_option
+    else:
+        cards.append(quick_option)
+    return cards
+
+
+def card_reasons(goal_has_work_sessions: bool, goal_days_idle: int) -> list[str]:
+    if not goal_has_work_sessions:
+        return ["not started yet"]
+    if goal_days_idle >= NEGLECTED_REASON_MIN_DAYS:
+        return [f"neglected {goal_days_idle} days"]
+    return []
