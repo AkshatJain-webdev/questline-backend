@@ -8,6 +8,7 @@ from pymongo.errors import DuplicateKeyError
 from app.models.goal import Goal
 from app.models.node import Node, NodeStatus
 from app.models.prerequisite import Prerequisite
+from app.models.work_session import WorkSession
 from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
 from app.services.prerequisites import add_prerequisite
@@ -73,6 +74,11 @@ async def update_node(node_id: ObjectId, changes: dict[str, Any]) -> Node:
         raise ConflictError("A node can't be moved to another goal")
     if updated.slug != current.slug:
         raise ConflictError("A node's slug is permanent; it's referenced from commit messages")
+    work_has_begun = (
+        current.status in (NodeStatus.IN_PROGRESS, NodeStatus.DONE) or current.consumed_minutes > 0
+    )
+    if updated.est_minutes != current.est_minutes and work_has_begun:
+        raise ConflictError("The estimate can't be changed once work on the node has begun")
     await _check_parent(updated)
 
     old_parent_id = _auto_prerequisite_parent_id(current)
@@ -110,5 +116,6 @@ async def delete_node(node_id: ObjectId) -> None:
         raise ConflictError("Delete or move this node's children first")
     dependent_ids = await Prerequisite.list_dependent_ids([node_id])
     await Prerequisite.delete_involving_nodes([node_id])
+    await WorkSession.delete_for_nodes([node_id])
     await Node.delete(node_id)
     await recompute_statuses(dependent_ids)

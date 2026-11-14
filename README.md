@@ -17,7 +17,7 @@ The API runs at <http://localhost:8000>, with interactive docs at <http://localh
 
 ## Seed the database
 
-Load the starter roadmap. **This deletes all existing goals, nodes and prerequisites first:**
+Load the starter roadmap. **This deletes all existing goals, nodes, prerequisites and work sessions first:**
 
 ```bash
 python -m scripts.seed

@@ -24,6 +24,11 @@ class NodeStatus(StrEnum):
     ABANDONED = "abandoned"
 
 
+class TimeDriftReason(StrEnum):
+    ESTIMATE_OFF = "estimate_off"
+    SLOW = "slow"
+
+
 class Node(AppDBModel):
     COLLECTION: ClassVar[str] = "nodes"
 
@@ -34,7 +39,7 @@ class Node(AppDBModel):
     parent_id: PyObjectId | None = None
     title: str
     description: str
-    # Output-based target the user self-reports against when ending a session.
+    # Output-based target the user self-reports against when ending a work session.
     done_criteria: str
     # Bonus work: the parent can complete without it (no auto-created Prerequisite).
     optional: bool = False
@@ -45,6 +50,10 @@ class Node(AppDBModel):
     # Unlocks once the done prerequisites' scores add up to this; None = all of them.
     required_open_score: int | None = None
     est_minutes: int
+    # Total across every work session on this node, timed or logged by hand.
+    consumed_minutes: int = 0
+    # Why the time taken differed from est_minutes; asked for when the node is finished.
+    time_drift_reason: TimeDriftReason | None = None
     # Energy and concentration needed, combined.
     focus: Focus
     # Controlled vocabulary shared across nodes; keywords are free-form.

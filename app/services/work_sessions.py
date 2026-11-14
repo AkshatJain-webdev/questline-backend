@@ -1,0 +1,142 @@
+from datetime import UTC, datetime
+
+from bson import ObjectId
+from pydantic import BaseModel
+
+from app.models.node import Focus, Node, NodeStatus, TimeDriftReason
+from app.models.prerequisite import Prerequisite
+from app.models.work_session import WorkSession, WorkSessionOutcome
+from app.services.errors import ConflictError, InvalidError, NotFoundError
+from app.services.lifecycle import recompute_statuses
+from app.services.nodes import get_node
+
+
+class ActiveWorkSession(BaseModel):
+    work_session: WorkSession
+    node: Node
+
+
+async def _get_open_node(node_id: ObjectId) -> Node:
+    node = await get_node(node_id)
+    if node.status != NodeStatus.OPEN:
+        raise ConflictError(f"Only an open node can be worked on; this one is {node.status}")
+    return node
+
+
+def _check_time_drift_reason(
+    outcome: WorkSessionOutcome, time_drift_reason: TimeDriftReason | None
+) -> None:
+    if time_drift_reason is not None and outcome != WorkSessionOutcome.DONE:
+        raise InvalidError("A time drift reason can only be given when the node is done")
+
+
+async def _finish_node(
+    node: Node,
+    minutes: int,
+    outcome: WorkSessionOutcome,
+    time_drift_reason: TimeDriftReason | None,
+) -> None:
+    consumed_minutes = node.consumed_minutes + minutes
+    if outcome == WorkSessionOutcome.DONE:
+        finished = node.model_copy(
+            update={
+                "status": NodeStatus.DONE,
+                "completed_at": datetime.now(UTC),
+                "consumed_minutes": consumed_minutes,
+                "time_drift_reason": time_drift_reason,
+            }
+        )
+        await Node.replace(finished)
+        await recompute_statuses(await Prerequisite.list_dependent_ids([node.id]))
+        return
+
+    abandon_count = node.abandon_count + (1 if outcome == WorkSessionOutcome.ABANDONED else 0)
+    reopened = node.model_copy(
+        update={
+            "status": NodeStatus.OPEN,
+            "consumed_minutes": consumed_minutes,
+            "abandon_count": abandon_count,
+        }
+    )
+    await Node.replace(reopened)
+    # Its prerequisites may have been edited mid-session, so it might be locked now.
+    await recompute_statuses([node.id])
+
+
+async def start_work_session(node_id: ObjectId, focus_at_start: Focus) -> WorkSession:
+    node = await _get_open_node(node_id)
+    if await WorkSession.get_active() is not None:
+        raise ConflictError("A timer is already running; end it first")
+
+    work_session = WorkSession(
+        node_id=node.id,
+        goal_id=node.goal_id,
+        focus_at_start=focus_at_start,
+        timer_started_at=datetime.now(UTC),
+    )
+    await Node.replace(node.model_copy(update={"status": NodeStatus.IN_PROGRESS}))
+    return await WorkSession.insert(work_session)
+
+
+async def end_work_session(
+    work_session_id: ObjectId,
+    outcome: WorkSessionOutcome,
+    minutes: int | None,
+    note: str,
+    time_drift_reason: TimeDriftReason | None,
+) -> WorkSession:
+    work_session = await WorkSession.get(work_session_id)
+    if work_session is None:
+        raise NotFoundError(f"Work session {work_session_id} not found")
+    if work_session.logged_at is not None:
+        raise ConflictError("This work session has already ended")
+    _check_time_drift_reason(outcome, time_drift_reason)
+
+    ended_at = datetime.now(UTC)
+    if minutes is None:
+        # Only a running timer reaches here, so timer_started_at is always set.
+        assert work_session.timer_started_at is not None
+        minutes = int((ended_at - work_session.timer_started_at).total_seconds() // 60)
+
+    ended = work_session.model_copy(
+        update={
+            "minutes": minutes,
+            "logged_at": ended_at,
+            "outcome": outcome,
+            "note": note,
+            "timer_ended_at": ended_at,
+        }
+    )
+    await WorkSession.replace(ended)
+    await _finish_node(await get_node(work_session.node_id), minutes, outcome, time_drift_reason)
+    return ended
+
+
+async def log_work_session(
+    node_id: ObjectId,
+    minutes: int,
+    outcome: WorkSessionOutcome,
+    note: str,
+    time_drift_reason: TimeDriftReason | None,
+) -> WorkSession:
+    node = await _get_open_node(node_id)
+    _check_time_drift_reason(outcome, time_drift_reason)
+
+    work_session = WorkSession(
+        node_id=node.id,
+        goal_id=node.goal_id,
+        minutes=minutes,
+        logged_at=datetime.now(UTC),
+        outcome=outcome,
+        note=note,
+    )
+    await WorkSession.insert(work_session)
+    await _finish_node(node, minutes, outcome, time_drift_reason)
+    return work_session
+
+
+async def get_active_work_session() -> ActiveWorkSession | None:
+    work_session = await WorkSession.get_active()
+    if work_session is None:
+        return None
+    return ActiveWorkSession(work_session=work_session, node=await get_node(work_session.node_id))

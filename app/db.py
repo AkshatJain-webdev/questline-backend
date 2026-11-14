@@ -8,7 +8,8 @@ from pymongo import ASCENDING, AsyncMongoClient
 from app.config import settings
 
 # One client per process: it's a connection pool, and creating it doesn't connect yet.
-client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(settings.mongo_uri)
+# tz_aware so stored dates come back comparable with datetime.now(UTC).
+client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(settings.mongo_uri, tz_aware=True)
 db = client[settings.mongo_db_name]
 
 
@@ -20,6 +21,7 @@ async def create_indexes() -> None:
         [("node_id", ASCENDING), ("prerequisite_node_id", ASCENDING)], unique=True
     )
     await db["prerequisites"].create_index("prerequisite_node_id")
+    await db["work_sessions"].create_index("logged_at")
 
 
 @asynccontextmanager

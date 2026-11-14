@@ -6,6 +6,7 @@ from app.db import client, create_indexes
 from app.models.goal import Goal
 from app.models.node import Node
 from app.models.prerequisite import Prerequisite
+from app.models.work_session import WorkSession
 from app.services.goals import create_goal
 from app.services.nodes import create_node
 from app.services.prerequisites import add_prerequisite
@@ -17,6 +18,7 @@ async def main() -> None:
     try:
         await create_indexes()
         # Wipes the old data first, so the script can be rerun.
+        await WorkSession.delete_all()
         await Prerequisite.delete_all()
         await Node.delete_all()
         await Goal.delete_all()
