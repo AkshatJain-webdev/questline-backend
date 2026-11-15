@@ -70,7 +70,9 @@ async def start_work_session(
     node = await _get_open_node(node_id)
     if await WorkSession.get_active() is not None:
         raise ConflictError("A timer is already running; end it first")
-    if suggestion_id is not None and not await Suggestion.set_chosen_node(suggestion_id, node.id):
+    if suggestion_id is not None and not await Suggestion.update(
+        suggestion_id, {"chosen_node_id": node.id}
+    ):
         raise NotFoundError(f"Suggestion {suggestion_id} not found")
 
     work_session = WorkSession(

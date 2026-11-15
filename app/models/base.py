@@ -1,10 +1,15 @@
-from typing import ClassVar, Self
+from typing import Any, ClassVar, Self
 
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.db import db
 from app.models.common import PyObjectId
+
+# A Mongo filter, e.g. {"status": "open"} or {"_id": {"$in": ids}}.
+Query = dict[str, Any]
+# Field name and direction pairs, e.g. [("created_at", -1)].
+Sort = list[tuple[str, int]]
 
 
 class AppDBModel(BaseModel):
@@ -23,20 +28,37 @@ class AppDBModel(BaseModel):
     async def replace(cls, model: Self) -> None:
         await db[cls.COLLECTION].replace_one({"_id": model.id}, model.model_dump(exclude={"id"}))
 
+    # Sets only these fields, for when the caller doesn't hold the whole document.
+    @classmethod
+    async def update(cls, model_id: ObjectId, changes: dict[str, Any]) -> bool:
+        result = await db[cls.COLLECTION].update_one({"_id": model_id}, {"$set": changes})
+        return result.matched_count == 1
+
     @classmethod
     async def get(cls, model_id: ObjectId) -> Self | None:
-        document = await db[cls.COLLECTION].find_one({"_id": model_id})
+        return await cls.find_one({"_id": model_id})
+
+    @classmethod
+    async def find_one(cls, query: Query) -> Self | None:
+        document = await db[cls.COLLECTION].find_one(query)
         return cls.model_validate(document) if document else None
 
     @classmethod
-    async def list_all(cls) -> list[Self]:
-        return [cls.model_validate(document) async for document in db[cls.COLLECTION].find()]
+    async def find(cls, query: Query | None = None, sort: Sort | None = None) -> list[Self]:
+        cursor = db[cls.COLLECTION].find(query or {}, sort=sort)
+        return [cls.model_validate(document) async for document in cursor]
+
+    # Unique values of one field, e.g. the goal ids of some nodes.
+    @classmethod
+    async def distinct(cls, field: str, query: Query | None = None) -> list[Any]:
+        return await db[cls.COLLECTION].distinct(field, query or {})
 
     @classmethod
     async def delete(cls, model_id: ObjectId) -> bool:
-        result = await db[cls.COLLECTION].delete_one({"_id": model_id})
-        return result.deleted_count == 1
+        return await cls.delete_many({"_id": model_id}) == 1
 
+    # Returns how many were deleted.
     @classmethod
-    async def delete_all(cls) -> None:
-        await db[cls.COLLECTION].delete_many({})
+    async def delete_many(cls, query: Query) -> int:
+        result = await db[cls.COLLECTION].delete_many(query)
+        return result.deleted_count

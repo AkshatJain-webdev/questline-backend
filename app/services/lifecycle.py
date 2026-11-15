@@ -12,11 +12,12 @@ async def recompute_statuses(node_ids: list[ObjectId]) -> None:
     pending = node_ids
     while pending:
         newly_done: list[ObjectId] = []
-        for node in await Node.list_by_ids(pending):
-            prerequisites = await Prerequisite.list_for_node(node.id)
-            prerequisite_nodes = await Node.list_by_ids(
-                [prerequisite.prerequisite_node_id for prerequisite in prerequisites]
-            )
+        for node in await Node.find({"_id": {"$in": pending}}):
+            prerequisites = await Prerequisite.find({"node_id": node.id})
+            prerequisite_node_ids = [
+                prerequisite.prerequisite_node_id for prerequisite in prerequisites
+            ]
+            prerequisite_nodes = await Node.find({"_id": {"$in": prerequisite_node_ids}})
             status = next_status(node, prerequisite_nodes)
             if status == node.status:
                 continue

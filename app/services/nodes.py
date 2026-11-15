@@ -54,7 +54,7 @@ async def create_node(node: Node) -> Node:
 
 
 async def list_nodes() -> list[Node]:
-    return await Node.list_all()
+    return await Node.find()
 
 
 async def get_node(node_id: ObjectId) -> Node:
@@ -88,7 +88,7 @@ async def update_node(node_id: ObjectId, changes: dict[str, Any]) -> Node:
         await add_prerequisite(new_parent_id, node_id)
     await Node.replace(updated)
     if old_parent_id is not None and old_parent_id != new_parent_id:
-        await Prerequisite.delete_pair(old_parent_id, node_id)
+        await Prerequisite.delete_many({"node_id": old_parent_id, "prerequisite_node_id": node_id})
 
     # Covers this node's own threshold, its dependents, and the parent it no longer gates.
     affected_ids = [node_id, *await Prerequisite.list_dependent_ids([node_id])]
@@ -112,10 +112,10 @@ async def complete_node(node_id: ObjectId) -> Node:
 
 async def delete_node(node_id: ObjectId) -> None:
     await get_node(node_id)
-    if await Node.has_children(node_id):
+    if await Node.find_one({"parent_id": node_id}) is not None:
         raise ConflictError("Delete or move this node's children first")
     dependent_ids = await Prerequisite.list_dependent_ids([node_id])
     await Prerequisite.delete_involving_nodes([node_id])
-    await WorkSession.delete_for_nodes([node_id])
+    await WorkSession.delete_many({"node_id": node_id})
     await Node.delete(node_id)
     await recompute_statuses(dependent_ids)

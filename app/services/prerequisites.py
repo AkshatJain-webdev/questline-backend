@@ -13,7 +13,7 @@ async def add_prerequisite(node_id: ObjectId, prerequisite_node_id: ObjectId) ->
         if await Node.get(required_node_id) is None:
             raise NotFoundError(f"Node {required_node_id} not found")
 
-    existing = await Prerequisite.list_all()
+    existing = await Prerequisite.find()
     if would_create_cycle(existing, node_id, prerequisite_node_id):
         raise ConflictError("This prerequisite would create a cycle")
 
@@ -38,6 +38,9 @@ async def remove_prerequisite(node_id: ObjectId, prerequisite_node_id: ObjectId)
             "This prerequisite comes from a non-optional child; mark the child optional instead"
         )
 
-    if not await Prerequisite.delete_pair(node_id, prerequisite_node_id):
+    deleted_count = await Prerequisite.delete_many(
+        {"node_id": node_id, "prerequisite_node_id": prerequisite_node_id}
+    )
+    if deleted_count == 0:
         raise NotFoundError("Prerequisite not found")
     await recompute_statuses([node_id])

@@ -18,10 +18,10 @@ async def main() -> None:
     try:
         await create_indexes()
         # Wipes the old data first, so the script can be rerun.
-        await WorkSession.delete_all()
-        await Prerequisite.delete_all()
-        await Node.delete_all()
-        await Goal.delete_all()
+        await WorkSession.delete_many({})
+        await Prerequisite.delete_many({})
+        await Node.delete_many({})
+        await Goal.delete_many({})
 
         # The file has "goals", "nodes" and "prerequisites" lists; nodes name their goal by title.
         seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))

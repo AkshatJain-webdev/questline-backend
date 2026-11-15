@@ -23,7 +23,7 @@ async def get_goal(goal_id: ObjectId) -> Goal:
 
 
 async def list_goals() -> list[Goal]:
-    return await Goal.list_all()
+    return await Goal.find()
 
 
 class GoalTree(BaseModel):
@@ -35,7 +35,7 @@ class GoalTree(BaseModel):
 
 async def get_goal_tree(goal_id: ObjectId) -> GoalTree:
     goal = await get_goal(goal_id)
-    nodes = await Node.list_for_goal(goal_id)
+    nodes = await Node.find({"goal_id": goal_id})
     prerequisites = await Prerequisite.list_involving_nodes([node.id for node in nodes])
     return GoalTree(goal=goal, nodes=nodes, prerequisites=prerequisites)
 
@@ -52,11 +52,11 @@ async def update_goal(goal_id: ObjectId, changes: dict[str, Any]) -> Goal:
 
 async def delete_goal(goal_id: ObjectId) -> None:
     await get_goal(goal_id)
-    node_ids = await Node.list_ids_for_goal(goal_id)
+    node_ids = await Node.distinct("_id", {"goal_id": goal_id})
     # Prerequisites can cross goals, so nodes elsewhere may unlock once these are gone.
     dependent_ids = await Prerequisite.list_dependent_ids(node_ids)
     await Prerequisite.delete_involving_nodes(node_ids)
-    await WorkSession.delete_for_nodes(node_ids)
-    await Node.delete_for_goal(goal_id)
+    await WorkSession.delete_many({"node_id": {"$in": node_ids}})
+    await Node.delete_many({"goal_id": goal_id})
     await Goal.delete(goal_id)
     await recompute_statuses(dependent_ids)

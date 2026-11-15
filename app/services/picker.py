@@ -14,7 +14,7 @@ from app.algorithms.picker import (
 )
 from app.models.common import PyObjectId
 from app.models.goal import Goal
-from app.models.node import Focus, Node
+from app.models.node import Focus, Node, NodeStatus
 from app.models.suggestion import Suggestion
 from app.models.work_session import WorkSession
 
@@ -34,17 +34,17 @@ async def pick(
     focus: Focus, minutes_available: int, avoid_goal_ids: list[ObjectId]
 ) -> PickerResult:
     now = datetime.now(UTC)
-    goals_by_id = {goal.id: goal for goal in await Goal.list_all()}
+    goals_by_id = {goal.id: goal for goal in await Goal.find()}
     candidates = [
         node
-        for node in await Node.list_open()
+        for node in await Node.find({"status": NodeStatus.OPEN})
         if is_candidate(node, goals_by_id[node.goal_id], focus, minutes_available, avoid_goal_ids)
     ]
 
-    last_week_work_sessions = await WorkSession.list_logged_since(
-        now - timedelta(days=NEGLECT_WINDOW_DAYS)
-    )
-    worked_goal_ids = set(await WorkSession.list_worked_goal_ids())
+    week_start = now - timedelta(days=NEGLECT_WINDOW_DAYS)
+    last_week_work_sessions = await WorkSession.find({"logged_at": {"$gte": week_start}})
+    # Any work session counts as started, even a timer that's still running.
+    worked_goal_ids = set(await WorkSession.distinct("goal_id"))
     score_by_goal_id: dict[ObjectId, float] = {}
     reasons_by_goal_id: dict[ObjectId, list[str]] = {}
     for goal in goals_by_id.values():
