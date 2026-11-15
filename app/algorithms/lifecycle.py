@@ -1,4 +1,4 @@
-from app.algorithms.unlock import is_unlocked
+from app.algorithms.unlock import is_rollup, is_unlocked
 from app.models.node import Node, NodeStatus
 
 
@@ -9,9 +9,4 @@ def next_status(node: Node, prerequisite_nodes: list[Node]) -> NodeStatus:
     if not is_unlocked(node, prerequisite_nodes):
         return NodeStatus.LOCKED
 
-    # A rollup has no work of its own, so it's done the moment it opens.
-    is_rollup = any(
-        prerequisite.parent_id == node.id and not prerequisite.optional
-        for prerequisite in prerequisite_nodes
-    )
-    return NodeStatus.DONE if is_rollup else NodeStatus.OPEN
+    return NodeStatus.DONE if is_rollup(node, prerequisite_nodes) else NodeStatus.OPEN

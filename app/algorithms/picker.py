@@ -1,3 +1,4 @@
+import math
 from collections import Counter
 from datetime import datetime
 
@@ -61,8 +62,8 @@ def neglect_multiplier(
 
 
 # Interview boost (M9), review urgency (M6) and best hours (M7) are left out at their neutral values.
-def picker_score(neglect: float) -> float:
-    return BANDIT_SAMPLE_STUB * neglect
+def picker_score(neglect: float, unlock_value: float) -> float:
+    return BANDIT_SAMPLE_STUB * neglect * (1 + 0.15 * math.log1p(unlock_value))
 
 
 def is_quick_option(node: Node) -> bool:
@@ -93,9 +94,14 @@ def choose_cards(ranked_candidates: list[Node]) -> list[Node]:
     return cards
 
 
-def card_reasons(goal_has_work_sessions: bool, goal_days_idle: int) -> list[str]:
+def card_reasons(
+    goal_has_work_sessions: bool, goal_days_idle: int, nodes_brought_closer: int
+) -> list[str]:
+    reasons = []
     if not goal_has_work_sessions:
-        return ["not started yet"]
-    if goal_days_idle >= NEGLECTED_REASON_MIN_DAYS:
-        return [f"neglected {goal_days_idle} days"]
-    return []
+        reasons.append("not started yet")
+    elif goal_days_idle >= NEGLECTED_REASON_MIN_DAYS:
+        reasons.append(f"neglected {goal_days_idle} days")
+    if nodes_brought_closer > 0:
+        reasons.append(f"unlocks {nodes_brought_closer}")
+    return reasons
