@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from typing import Any
 
 from bson import ObjectId
@@ -96,18 +95,6 @@ async def update_node(node_id: ObjectId, changes: dict[str, Any]) -> Node:
         affected_ids.append(old_parent_id)
     await recompute_statuses(affected_ids)
     return await get_node(node_id)
-
-
-async def complete_node(node_id: ObjectId) -> Node:
-    node = await get_node(node_id)
-    if node.status != NodeStatus.OPEN:
-        raise ConflictError(f"Only an open node can be completed; this one is {node.status}")
-    completed = node.model_copy(
-        update={"status": NodeStatus.DONE, "completed_at": datetime.now(UTC)}
-    )
-    await Node.replace(completed)
-    await recompute_statuses(await Prerequisite.list_dependent_ids([node_id]))
-    return completed
 
 
 async def delete_node(node_id: ObjectId) -> None:
