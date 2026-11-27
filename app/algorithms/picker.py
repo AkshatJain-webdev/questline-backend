@@ -47,18 +47,16 @@ def days_idle(goal_last_week_work_sessions: list[WorkSession], now: datetime) ->
     return min((now - max(logged_times)).days, NEGLECT_WINDOW_DAYS)
 
 
-def neglect_multiplier(
-    goal: Goal, goal_last_week_work_sessions: list[WorkSession], now: datetime
-) -> float:
+def minutes_logged(work_sessions: list[WorkSession]) -> int:
+    return sum(work_session.minutes or 0 for work_session in work_sessions)
+
+
+def neglect_multiplier(goal: Goal, goal_days_idle: int, goal_minutes_last_week: int) -> float:
     week_deficit = 0.0
     if goal.weekly_min_minutes > 0:
-        minutes_last_week = sum(
-            work_session.minutes or 0 for work_session in goal_last_week_work_sessions
-        )
-        missing_minutes = max(0, goal.weekly_min_minutes - minutes_last_week)
+        missing_minutes = max(0, goal.weekly_min_minutes - goal_minutes_last_week)
         week_deficit = missing_minutes / goal.weekly_min_minutes
-    idle = days_idle(goal_last_week_work_sessions, now)
-    return 1 + 0.12 * idle + 0.5 * week_deficit
+    return 1 + 0.12 * goal_days_idle + 0.5 * week_deficit
 
 
 # Interview boost (M9), review urgency (M6) and best hours (M7) are left out at their neutral values.

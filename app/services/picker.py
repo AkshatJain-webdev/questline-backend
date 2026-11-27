@@ -9,6 +9,7 @@ from app.algorithms.picker import (
     choose_cards,
     days_idle,
     is_candidate,
+    minutes_logged,
     neglect_multiplier,
     picker_score,
 )
@@ -21,14 +22,25 @@ from app.models.suggestion import Suggestion
 from app.models.work_session import WorkSession
 
 
+# The numbers behind a card's score, so the app can explain why it ranks where it does.
+class ScoreBreakdown(BaseModel):
+    score: float
+    goal_days_idle: int
+    goal_minutes_last_week: int
+    nodes_brought_closer: int
+
+
 class PickerCard(BaseModel):
     node: Node
     goal: Goal
     reasons: list[str]
+    score_breakdown: ScoreBreakdown
 
 
 class PickerResult(BaseModel):
     suggestion_id: PyObjectId
+    # How many nodes fit the focus and minutes, before cards were chosen.
+    candidate_count: int
     items: list[PickerCard]
 
 
@@ -51,14 +63,18 @@ async def pick(
     worked_goal_ids = set(await WorkSession.distinct("goal_id"))
     neglect_by_goal_id: dict[ObjectId, float] = {}
     days_idle_by_goal_id: dict[ObjectId, int] = {}
+    minutes_last_week_by_goal_id: dict[ObjectId, int] = {}
     for goal in goals_by_id.values():
         goal_work_sessions = [
             work_session
             for work_session in last_week_work_sessions
             if work_session.goal_id == goal.id
         ]
-        neglect_by_goal_id[goal.id] = neglect_multiplier(goal, goal_work_sessions, now)
         days_idle_by_goal_id[goal.id] = days_idle(goal_work_sessions, now)
+        minutes_last_week_by_goal_id[goal.id] = minutes_logged(goal_work_sessions)
+        neglect_by_goal_id[goal.id] = neglect_multiplier(
+            goal, days_idle_by_goal_id[goal.id], minutes_last_week_by_goal_id[goal.id]
+        )
 
     # Worked out on every call; there are too few nodes to be worth caching.
     gaps_by_candidate_id = remaining_gaps_if_done(candidates, nodes, await Prerequisite.find())
@@ -91,7 +107,13 @@ async def pick(
                 days_idle_by_goal_id[card.goal_id],
                 len(gaps_by_candidate_id[card.id]),
             ),
+            score_breakdown=ScoreBreakdown(
+                score=score_by_node_id[card.id],
+                goal_days_idle=days_idle_by_goal_id[card.goal_id],
+                goal_minutes_last_week=minutes_last_week_by_goal_id[card.goal_id],
+                nodes_brought_closer=len(gaps_by_candidate_id[card.id]),
+            ),
         )
         for card in cards
     ]
-    return PickerResult(suggestion_id=suggestion.id, items=items)
+    return PickerResult(suggestion_id=suggestion.id, candidate_count=len(candidates), items=items)
