@@ -15,6 +15,29 @@ uvicorn app.main:app --reload
 
 The API runs at <http://localhost:8000>, with interactive docs at <http://localhost:8000/docs>.
 
+## Replica set
+
+Accepting a changeset applies all its changes in one transaction, and MongoDB only runs transactions on a replica set. A single member is enough. Everything else works on a standalone server; accepting a changeset there fails with a message pointing here.
+
+Docker Compose already starts Mongo as a replica set. For a locally installed MongoDB, do this once. Your existing data is kept.
+
+1. Add this to `mongod.cfg` (on Windows: `C:\Program Files\MongoDB\Server\<version>\bin\mongod.cfg`):
+
+   ```yaml
+   replication:
+     replSetName: rs0
+   ```
+
+2. Restart MongoDB. On Windows, in an administrator PowerShell: `Restart-Service MongoDB`.
+
+3. Initiate the set, from [mongosh](https://www.mongodb.com/try/download/shell):
+
+   ```bash
+   mongosh --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
+   ```
+
+`mongosh --eval 'rs.status().ok'` prints `1` once it's done. The default `MONGO_URI` keeps working.
+
 ## Seed the database
 
 Load the starter roadmap. **This deletes all existing goals, nodes, prerequisites and work sessions first:**

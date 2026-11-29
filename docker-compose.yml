@@ -1,19 +1,29 @@
 services:
   mongo:
     image: mongo:9.0
+    # A one-member replica set, since accepting a changeset runs in a transaction.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
     ports:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
+    # Initiates the replica set on first start; afterwards rs.status() just succeeds.
+    healthcheck:
+      test: >-
+        mongosh --quiet --eval "try { rs.status().ok }
+        catch (error) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]}).ok }"
+      interval: 5s
+      retries: 20
 
   backend:
     build: .
     ports:
       - "8000:8000"
     environment:
-      MONGO_URI: mongodb://mongo:27017
+      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
     depends_on:
-      - mongo
+      mongo:
+        condition: service_healthy
 
 volumes:
   mongo_data:

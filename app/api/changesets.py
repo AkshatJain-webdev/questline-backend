@@ -32,3 +32,8 @@ async def get_changeset(changeset_id: PyObjectId) -> Changeset:
 @router.post("/{changeset_id}/reject")
 async def reject_changeset(changeset_id: PyObjectId) -> Changeset:
     return await changesets.reject_changeset(changeset_id)
+
+
+@router.post("/{changeset_id}/accept")
+async def accept_changeset(changeset_id: PyObjectId) -> Changeset:
+    return await changesets.accept_changeset(changeset_id)

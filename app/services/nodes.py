@@ -97,6 +97,22 @@ async def update_node(node_id: ObjectId, changes: dict[str, Any]) -> Node:
     return await get_node(node_id)
 
 
+async def archive_node(node_id: ObjectId) -> Node:
+    node = await get_node(node_id)
+    if node.status == NodeStatus.ARCHIVED:
+        raise ConflictError("This node is already archived")
+    if node.status == NodeStatus.IN_PROGRESS:
+        raise ConflictError("A timer is running on this node; end it first")
+    if await Node.find_one({"parent_id": node_id, "status": {"$ne": NodeStatus.ARCHIVED}}):
+        raise ConflictError("Archive this node's children first")
+    # Its links go, so nodes that waited on it aren't locked forever.
+    dependent_ids = await Prerequisite.list_dependent_ids([node_id])
+    await Prerequisite.delete_involving_nodes([node_id])
+    await Node.update(node_id, {"status": NodeStatus.ARCHIVED})
+    await recompute_statuses(dependent_ids)
+    return await get_node(node_id)
+
+
 async def delete_node(node_id: ObjectId) -> None:
     await get_node(node_id)
     if await Node.find_one({"parent_id": node_id}) is not None:

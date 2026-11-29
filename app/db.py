@@ -1,9 +1,11 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from fastapi import FastAPI
 from pymongo import ASCENDING, AsyncMongoClient
+from pymongo.asynchronous.client_session import AsyncClientSession
 
 from app.config import settings
 
@@ -11,6 +13,26 @@ from app.config import settings
 # tz_aware so stored dates come back comparable with datetime.now(UTC).
 client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(settings.mongo_uri, tz_aware=True)
 db = client[settings.mongo_db_name]
+
+# Set inside transaction(); AppDBModel passes it to every call so they all join the transaction.
+current_session: ContextVar[AsyncClientSession | None] = ContextVar("current_session", default=None)
+
+
+# Commits if the block finishes, aborts if it raises.
+@asynccontextmanager
+async def transaction() -> AsyncGenerator[None]:
+    async with client.start_session() as session, await session.start_transaction():
+        token = current_session.set(session)
+        try:
+            yield
+        finally:
+            current_session.reset(token)
+
+
+# Transactions only work on a replica set; a standalone server has no setName.
+async def is_replica_set() -> bool:
+    hello = await client.admin.command("hello")
+    return "setName" in hello
 
 
 async def create_indexes() -> None:
@@ -22,6 +44,7 @@ async def create_indexes() -> None:
     )
     await db["prerequisites"].create_index("prerequisite_node_id")
     await db["work_sessions"].create_index("logged_at")
+    await db["changesets"].create_index("created_at")
 
 
 @asynccontextmanager

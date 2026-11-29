@@ -19,7 +19,8 @@ class NodeStatus(StrEnum):
     OPEN = "open"
     IN_PROGRESS = "in_progress"
     DONE = "done"
-    ABANDONED = "abandoned"
+    # Taken off the roadmap through a changeset; keeps its work sessions.
+    ARCHIVED = "archived"
 
 
 class TimeDriftReason(StrEnum):

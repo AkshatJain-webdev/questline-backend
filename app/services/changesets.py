@@ -3,6 +3,7 @@ from typing import Literal
 
 from bson import ObjectId
 
+from app.db import is_replica_set, transaction
 from app.models.changeset import (
     AddPrerequisiteOperation,
     ArchiveNodeOperation,
@@ -17,7 +18,10 @@ from app.models.changeset import (
 )
 from app.models.goal import Goal
 from app.models.node import Node
-from app.services.errors import ConflictError, InvalidError, NotFoundError
+from app.services.errors import AppError, ConflictError, InvalidError, NotFoundError
+from app.services.goals import create_goal
+from app.services.nodes import archive_node, create_node, update_node
+from app.services.prerequisites import add_prerequisite, remove_prerequisite
 
 EntityKind = Literal["goal", "node"]
 
@@ -92,3 +96,55 @@ async def reject_changeset(changeset_id: ObjectId) -> Changeset:
     )
     await Changeset.replace(rejected)
     return rejected
+
+
+# Goes through the same services as the REST calls, so every rule is checked again on accept.
+async def _apply_operation(op: Operation, ids_by_key: dict[str, ObjectId]) -> None:
+    def resolve(reference: str) -> ObjectId:
+        return ids_by_key[reference] if reference.startswith("$") else ObjectId(reference)
+
+    match op:
+        case CreateGoalOperation():
+            goal = await create_goal(Goal.model_validate(op.model_dump(exclude={"op", "key"})))
+            ids_by_key[op.key] = goal.id
+        case CreateNodeOperation():
+            node_fields = op.model_dump(exclude={"op", "key", "goal", "parent"})
+            parent_id = resolve(op.parent) if op.parent is not None else None
+            node = await create_node(
+                Node.model_validate(
+                    node_fields | {"goal_id": resolve(op.goal), "parent_id": parent_id}
+                )
+            )
+            ids_by_key[op.key] = node.id
+        case UpdateNodeOperation():
+            await update_node(op.node, op.changes)
+        case AddPrerequisiteOperation():
+            await add_prerequisite(resolve(op.node), resolve(op.prerequisite_node))
+        case RemovePrerequisiteOperation():
+            await remove_prerequisite(op.node, op.prerequisite_node)
+        case ArchiveNodeOperation():
+            await archive_node(op.node)
+
+
+async def accept_changeset(changeset_id: ObjectId) -> Changeset:
+    changeset = await get_changeset(changeset_id)
+    if changeset.status != ChangesetStatus.PENDING:
+        raise ConflictError(f"This changeset was already {changeset.status}")
+    if not await is_replica_set():
+        raise ConflictError(
+            "Accepting a changeset needs MongoDB running as a replica set; see the README"
+        )
+
+    accepted = changeset.model_copy(
+        update={"status": ChangesetStatus.ACCEPTED, "decided_at": datetime.now(UTC)}
+    )
+    # Any failing op aborts the transaction, so nothing is half-applied and it stays pending.
+    async with transaction():
+        ids_by_key: dict[str, ObjectId] = {}
+        for index, op in enumerate(changeset.ops, start=1):
+            try:
+                await _apply_operation(op, ids_by_key)
+            except AppError as error:
+                raise ConflictError(f"op {index} ({op.label()}): {error}") from None
+        await Changeset.replace(accepted)
+    return accepted
