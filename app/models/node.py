@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, ClassVar
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from app.models.base import AppDBModel
 from app.models.common import PyObjectId
@@ -65,3 +65,19 @@ class Node(AppDBModel):
     # Links to material for working on this node.
     resources: dict[str, Any] = Field(default_factory=dict)
     completed_at: datetime | None = None
+
+
+# Slug and goal_id are permanent, so they can't be patched.
+class NodeUpdate(BaseModel):
+    parent_id: PyObjectId | None = None
+    title: str | None = None
+    description: str | None = None
+    done_criteria: str | None = None
+    optional: bool | None = None
+    score: int | None = None
+    test_id: PyObjectId | None = None
+    required_open_score: int | None = None
+    est_minutes: int | None = None
+    focus: Focus | None = None
+    tags: list[str] | None = None
+    resources: dict[str, Any] | None = None

@@ -1,6 +1,7 @@
 from typing import Self
 
 from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
@@ -27,7 +28,7 @@ class InvalidError(AppError):
     code = "invalid"
 
     @classmethod
-    def from_validation_error(cls, error: ValidationError) -> Self:
+    def from_validation_error(cls, error: ValidationError | RequestValidationError) -> Self:
         issues = (f"{'.'.join(map(str, issue['loc']))}: {issue['msg']}" for issue in error.errors())
         return cls("; ".join(issues))
 
@@ -36,3 +37,10 @@ async def handle_app_error(request: Request, error: AppError) -> JSONResponse:
     return JSONResponse(
         status_code=error.status_code, content={"code": error.code, "detail": str(error)}
     )
+
+
+# FastAPI's own 422s send detail as a list; this gives them the same readable string as ours.
+async def handle_request_validation_error(
+    request: Request, error: RequestValidationError
+) -> JSONResponse:
+    return await handle_app_error(request, InvalidError.from_validation_error(error))

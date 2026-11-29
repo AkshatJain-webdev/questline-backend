@@ -4,7 +4,7 @@ from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
 from app.models.common import PyObjectId
-from app.models.node import Focus, Node
+from app.models.node import Focus, Node, NodeUpdate
 from app.services import nodes
 
 router = APIRouter(prefix="/nodes", tags=["nodes"])
@@ -26,22 +26,6 @@ class NodeCreate(BaseModel):
     focus: Focus
     tags: list[str] = Field(default_factory=list)
     resources: dict[str, Any] = Field(default_factory=dict)
-
-
-# Slug and goal_id are permanent, so they can't be patched.
-class NodeUpdate(BaseModel):
-    parent_id: PyObjectId | None = None
-    title: str | None = None
-    description: str | None = None
-    done_criteria: str | None = None
-    optional: bool | None = None
-    score: int | None = None
-    test_id: PyObjectId | None = None
-    required_open_score: int | None = None
-    est_minutes: int | None = None
-    focus: Focus | None = None
-    tags: list[str] | None = None
-    resources: dict[str, Any] | None = None
 
 
 @router.get("")
