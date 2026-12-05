@@ -3,8 +3,16 @@ from typing import Any
 from bson import ObjectId
 from pydantic import BaseModel, ValidationError
 
+from app.models.changeset import (
+    AddPrerequisiteOperation,
+    ChangesetCreate,
+    ChangesetSource,
+    CreateGoalOperation,
+    CreateNodeOperation,
+    Operation,
+)
 from app.models.goal import Goal
-from app.models.node import Node
+from app.models.node import Node, NodeStatus
 from app.models.prerequisite import Prerequisite
 from app.models.work_session import WorkSession
 from app.services.errors import InvalidError, NotFoundError
@@ -60,3 +68,66 @@ async def delete_goal(goal_id: ObjectId) -> None:
     await Node.delete_many({"goal_id": goal_id})
     await Goal.delete(goal_id)
     await recompute_statuses(dependent_ids)
+
+
+# The goal's roadmap as a changeset that recreates it, without progress or history.
+async def export_goal(goal_id: ObjectId) -> ChangesetCreate:
+    goal = await get_goal(goal_id)
+    nodes = await Node.find({"goal_id": goal_id, "status": {"$ne": NodeStatus.ARCHIVED}})
+    nodes_by_id = {node.id: node for node in nodes}
+
+    def depth(node: Node) -> int:
+        return 0 if node.parent_id is None else 1 + depth(nodes_by_id[node.parent_id])
+
+    ops: list[Operation] = [
+        CreateGoalOperation(
+            op="create_goal",
+            key="$goal",
+            title=goal.title,
+            description=goal.description,
+            color=goal.color,
+            weekly_min_minutes=goal.weekly_min_minutes,
+            target_date=goal.target_date,
+        )
+    ]
+    # Parents first, since a node's parent key must exist before the node.
+    for node in sorted(nodes, key=lambda node: (depth(node), node.slug)):
+        parent_key = None if node.parent_id is None else f"${nodes_by_id[node.parent_id].slug}"
+        ops.append(
+            CreateNodeOperation(
+                op="create_node",
+                key=f"${node.slug}",
+                goal="$goal",
+                parent=parent_key,
+                slug=node.slug,
+                title=node.title,
+                description=node.description,
+                done_criteria=node.done_criteria,
+                optional=node.optional,
+                score=node.score,
+                est_minutes=node.est_minutes,
+                focus=node.focus,
+                tags=node.tags,
+                required_open_score=node.required_open_score,
+                resources=node.resources,
+            )
+        )
+
+    for prerequisite in await Prerequisite.list_involving_nodes(list(nodes_by_id)):
+        node = nodes_by_id.get(prerequisite.node_id)
+        prerequisite_node = nodes_by_id.get(prerequisite.prerequisite_node_id)
+        # Links to other goals are dropped, since those goals may not exist where it's imported.
+        if node is None or prerequisite_node is None:
+            continue
+        # create_node adds this one itself.
+        if prerequisite_node.parent_id == node.id and not prerequisite_node.optional:
+            continue
+        ops.append(
+            AddPrerequisiteOperation(
+                op="add_prerequisite",
+                node=f"${node.slug}",
+                prerequisite_node=f"${prerequisite_node.slug}",
+            )
+        )
+
+    return ChangesetCreate(source=ChangesetSource.USER, summary=f"Import {goal.title}", ops=ops)

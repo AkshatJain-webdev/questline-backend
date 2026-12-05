@@ -1,17 +1,10 @@
 from fastapi import APIRouter, status
-from pydantic import BaseModel, Field
 
-from app.models.changeset import Changeset, ChangesetSource, Operation
+from app.models.changeset import Changeset, ChangesetCreate
 from app.models.common import PyObjectId
 from app.services import changesets
 
 router = APIRouter(prefix="/changesets", tags=["changesets"])
-
-
-class ChangesetCreate(BaseModel):
-    source: ChangesetSource
-    summary: str
-    ops: list[Operation] = Field(min_length=1)
 
 
 @router.get("")

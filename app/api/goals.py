@@ -1,6 +1,7 @@
 from fastapi import APIRouter, status
 from pydantic import BaseModel
 
+from app.models.changeset import ChangesetCreate
 from app.models.common import MongoDate, PyObjectId
 from app.models.goal import Goal
 from app.services import goals
@@ -39,6 +40,11 @@ async def create_goal(body: GoalCreate) -> Goal:
 @router.get("/{goal_id}/tree")
 async def get_goal_tree(goal_id: PyObjectId) -> GoalTree:
     return await goals.get_goal_tree(goal_id)
+
+
+@router.get("/{goal_id}/export")
+async def export_goal(goal_id: PyObjectId) -> ChangesetCreate:
+    return await goals.export_goal(goal_id)
 
 
 @router.patch("/{goal_id}")
