@@ -1,15 +1,12 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from bson import ObjectId
 from pydantic import BaseModel
 
 from app.algorithms.picker import (
-    NEGLECT_WINDOW_DAYS,
     card_reasons,
     choose_cards,
-    days_idle,
     is_candidate,
-    minutes_logged,
     neglect_multiplier,
     picker_score,
 )
@@ -20,6 +17,7 @@ from app.models.node import Focus, Node, NodeStatus
 from app.models.prerequisite import Prerequisite
 from app.models.suggestion import Suggestion
 from app.models.work_session import WorkSession
+from app.services.work_sessions import get_goal_activity
 
 
 # The numbers behind a card's score, so the app can explain why it ranks where it does.
@@ -57,24 +55,17 @@ async def pick(
         and is_candidate(node, goals_by_id[node.goal_id], focus, minutes_available, avoid_goal_ids)
     ]
 
-    week_start = now - timedelta(days=NEGLECT_WINDOW_DAYS)
-    last_week_work_sessions = await WorkSession.find({"logged_at": {"$gte": week_start}})
     # Any work session counts as started, even a timer that's still running.
     worked_goal_ids = set(await WorkSession.distinct("goal_id"))
-    neglect_by_goal_id: dict[ObjectId, float] = {}
-    days_idle_by_goal_id: dict[ObjectId, int] = {}
-    minutes_last_week_by_goal_id: dict[ObjectId, int] = {}
-    for goal in goals_by_id.values():
-        goal_work_sessions = [
-            work_session
-            for work_session in last_week_work_sessions
-            if work_session.goal_id == goal.id
-        ]
-        days_idle_by_goal_id[goal.id] = days_idle(goal_work_sessions, now)
-        minutes_last_week_by_goal_id[goal.id] = minutes_logged(goal_work_sessions)
-        neglect_by_goal_id[goal.id] = neglect_multiplier(
-            goal, days_idle_by_goal_id[goal.id], minutes_last_week_by_goal_id[goal.id]
+    activity_by_goal_id = await get_goal_activity(list(goals_by_id), now)
+    neglect_by_goal_id = {
+        goal.id: neglect_multiplier(
+            goal,
+            activity_by_goal_id[goal.id].days_idle,
+            activity_by_goal_id[goal.id].minutes_last_week,
         )
+        for goal in goals_by_id.values()
+    }
 
     # Worked out on every call; there are too few nodes to be worth caching.
     gaps_by_candidate_id = remaining_gaps_if_done(candidates, nodes, await Prerequisite.find())
@@ -104,13 +95,13 @@ async def pick(
             goal=goals_by_id[card.goal_id],
             reasons=card_reasons(
                 card.goal_id in worked_goal_ids,
-                days_idle_by_goal_id[card.goal_id],
+                activity_by_goal_id[card.goal_id].days_idle,
                 len(gaps_by_candidate_id[card.id]),
             ),
             score_breakdown=ScoreBreakdown(
                 score=score_by_node_id[card.id],
-                goal_days_idle=days_idle_by_goal_id[card.goal_id],
-                goal_minutes_last_week=minutes_last_week_by_goal_id[card.goal_id],
+                goal_days_idle=activity_by_goal_id[card.goal_id].days_idle,
+                goal_minutes_last_week=activity_by_goal_id[card.goal_id].minutes_last_week,
                 nodes_brought_closer=len(gaps_by_candidate_id[card.id]),
             ),
         )

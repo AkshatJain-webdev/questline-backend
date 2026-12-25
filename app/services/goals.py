@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from bson import ObjectId
@@ -17,6 +18,7 @@ from app.models.prerequisite import Prerequisite
 from app.models.work_session import WorkSession
 from app.services.errors import InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
+from app.services.work_sessions import get_goal_activity
 
 
 async def create_goal(goal: Goal) -> Goal:
@@ -32,6 +34,36 @@ async def get_goal(goal_id: ObjectId) -> Goal:
 
 async def list_goals() -> list[Goal]:
     return await Goal.find()
+
+
+class GoalOverview(BaseModel):
+    goal: Goal
+    days_idle: int
+    minutes_last_week: int
+    open_nodes: int
+    done_nodes: int
+    # Archived nodes aren't counted.
+    total_nodes: int
+
+
+async def get_overview() -> list[GoalOverview]:
+    goals = await Goal.find()
+    nodes = await Node.find({"status": {"$ne": NodeStatus.ARCHIVED}})
+    activity_by_goal_id = await get_goal_activity([goal.id for goal in goals], datetime.now(UTC))
+    overviews = []
+    for goal in goals:
+        goal_nodes = [node for node in nodes if node.goal_id == goal.id]
+        overviews.append(
+            GoalOverview(
+                goal=goal,
+                days_idle=activity_by_goal_id[goal.id].days_idle,
+                minutes_last_week=activity_by_goal_id[goal.id].minutes_last_week,
+                open_nodes=sum(node.status == NodeStatus.OPEN for node in goal_nodes),
+                done_nodes=sum(node.status == NodeStatus.DONE for node in goal_nodes),
+                total_nodes=len(goal_nodes),
+            )
+        )
+    return overviews
 
 
 class GoalTree(BaseModel):

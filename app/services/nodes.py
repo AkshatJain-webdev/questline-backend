@@ -4,8 +4,9 @@ from bson import ObjectId
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
+from app.algorithms.picker import FOCUS_LEVELS
 from app.models.goal import Goal
-from app.models.node import Node, NodeStatus
+from app.models.node import Focus, Node, NodeStatus
 from app.models.prerequisite import Prerequisite
 from app.models.work_session import WorkSession
 from app.services.errors import ConflictError, InvalidError, NotFoundError
@@ -61,6 +62,27 @@ async def get_node(node_id: ObjectId) -> Node:
     if node is None:
         raise NotFoundError(f"Node {node_id} not found")
     return node
+
+
+async def get_node_by_slug(slug: str) -> Node:
+    node = await Node.find_one({"slug": slug})
+    if node is None:
+        raise NotFoundError(f"Node {slug} not found")
+    return node
+
+
+# Focus works as in the picker: a node needing this much focus or less.
+async def list_open_nodes(
+    goal_id: ObjectId | None, focus: Focus | None, max_minutes: int | None
+) -> list[Node]:
+    query: dict[str, Any] = {"status": NodeStatus.OPEN}
+    if goal_id is not None:
+        query["goal_id"] = goal_id
+    if focus is not None:
+        query["focus"] = {"$in": FOCUS_LEVELS[: FOCUS_LEVELS.index(focus) + 1]}
+    if max_minutes is not None:
+        query["est_minutes"] = {"$lte": max_minutes}
+    return await Node.find(query, sort=[("slug", 1)])
 
 
 async def update_node(node_id: ObjectId, changes: dict[str, Any]) -> Node:

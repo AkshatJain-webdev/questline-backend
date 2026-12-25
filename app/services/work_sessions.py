@@ -1,8 +1,9 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from bson import ObjectId
 from pydantic import BaseModel
 
+from app.algorithms.picker import NEGLECT_WINDOW_DAYS, days_idle, minutes_logged
 from app.models.node import Focus, Node, NodeStatus, TimeDriftReason
 from app.models.prerequisite import Prerequisite
 from app.models.suggestion import Suggestion
@@ -15,6 +16,31 @@ from app.services.nodes import get_node
 class ActiveWorkSession(BaseModel):
     work_session: WorkSession
     node: Node
+
+
+class GoalActivity(BaseModel):
+    days_idle: int
+    minutes_last_week: int
+
+
+# Only the last week matters: idle days stop counting after NEGLECT_WINDOW_DAYS.
+async def get_goal_activity(
+    goal_ids: list[ObjectId], now: datetime
+) -> dict[ObjectId, GoalActivity]:
+    week_start = now - timedelta(days=NEGLECT_WINDOW_DAYS)
+    last_week_work_sessions = await WorkSession.find({"logged_at": {"$gte": week_start}})
+    activity_by_goal_id: dict[ObjectId, GoalActivity] = {}
+    for goal_id in goal_ids:
+        goal_work_sessions = [
+            work_session
+            for work_session in last_week_work_sessions
+            if work_session.goal_id == goal_id
+        ]
+        activity_by_goal_id[goal_id] = GoalActivity(
+            days_idle=days_idle(goal_work_sessions, now),
+            minutes_last_week=minutes_logged(goal_work_sessions),
+        )
+    return activity_by_goal_id
 
 
 async def _get_open_node(node_id: ObjectId) -> Node:

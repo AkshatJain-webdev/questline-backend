@@ -26,6 +26,14 @@ async def add_prerequisite(node_id: ObjectId, prerequisite_node_id: ObjectId) ->
     return created
 
 
+# The nodes this one needs, done or not.
+async def list_prerequisite_nodes(node_id: ObjectId) -> list[Node]:
+    prerequisite_node_ids = await Prerequisite.distinct(
+        "prerequisite_node_id", {"node_id": node_id}
+    )
+    return await Node.find({"_id": {"$in": prerequisite_node_ids}}, sort=[("slug", 1)])
+
+
 async def remove_prerequisite(node_id: ObjectId, prerequisite_node_id: ObjectId) -> None:
     # This edge is controlled by the child's `optional` flag; change that instead.
     prerequisite_node = await Node.get(prerequisite_node_id)
