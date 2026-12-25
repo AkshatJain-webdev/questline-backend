@@ -1,11 +1,13 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from mcp.server.transport_security import TransportSecuritySettings
 
 from app.api import changesets, goals, nodes, picker, prerequisites, work_sessions
+from app.api.auth import require_api_token
 from app.config import settings
 from app.db import client
 from app.db import lifespan as db_lifespan
@@ -13,7 +15,15 @@ from app.mcp.server import questline_mcp
 from app.services.errors import AppError, handle_app_error, handle_request_validation_error
 
 # Stateless: each MCP request stands alone, so no session is kept between calls.
-mcp_app = questline_mcp.streamable_http_app(stateless_http=True)
+mcp_app = questline_mcp.streamable_http_app(
+    streamable_http_path=f"/mcp/{settings.mcp_path_secret}" if settings.mcp_path_secret else "/mcp",
+    stateless_http=True,
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=settings.mcp_allowed_hosts,
+        # Browser-based MCP clients, such as the MCP Inspector, run locally.
+        allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+    ),
+)
 
 
 # FastAPI doesn't run a mounted app's lifespan, so the MCP session manager starts here.
@@ -30,12 +40,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(changesets.router, prefix="/api")
-app.include_router(goals.router, prefix="/api")
-app.include_router(nodes.router, prefix="/api")
-app.include_router(picker.router, prefix="/api")
-app.include_router(prerequisites.router, prefix="/api")
-app.include_router(work_sessions.router, prefix="/api")
+api_router = APIRouter(prefix="/api", dependencies=[Depends(require_api_token)])
+api_router.include_router(changesets.router)
+api_router.include_router(goals.router)
+api_router.include_router(nodes.router)
+api_router.include_router(picker.router)
+api_router.include_router(prerequisites.router)
+api_router.include_router(work_sessions.router)
+app.include_router(api_router)
 # Starlette types every handler as taking Exception, though each only gets its own error type.
 app.add_exception_handler(AppError, handle_app_error)  # type: ignore[arg-type]
 app.add_exception_handler(
@@ -50,5 +62,5 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "mongo": "ok"}
 
 
-# Mounted last so the API routes match first; the MCP app serves /mcp.
+# Mounted last so the API routes match first.
 app.mount("/", mcp_app)

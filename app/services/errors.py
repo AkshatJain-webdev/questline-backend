@@ -11,6 +11,11 @@ class AppError(Exception):
     code: str = "internal_error"
 
 
+class UnauthorizedError(AppError):
+    status_code = 401
+    code = "unauthorized"
+
+
 class NotFoundError(AppError):
     status_code = 404
     code = "not_found"

@@ -56,6 +56,17 @@ To use it from Claude Code while the backend runs locally:
 claude mcp add --transport http questline http://localhost:8000/mcp
 ```
 
+## Deploy
+
+The `Dockerfile` runs on any container host and listens on the `PORT` it's given (8000 by default). The database must be a replica set; a MongoDB Atlas cluster already is one. Set:
+
+- `MONGO_URI`: the database's connection string.
+- `API_TOKEN` and `MCP_PATH_SECRET`: long random values, e.g. from `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+- `CORS_ALLOWED_ORIGINS`: the web app's URL, e.g. `["https://questline.example.com"]`.
+- `MCP_ALLOWED_HOSTS`: the backend's public host name, e.g. `["questline-api.example.com"]`.
+
+To add it to Claude as a connector, use `https://<backend host>/mcp/<MCP_PATH_SECRET>`.
+
 ## Docker
 
 ```bash
@@ -72,3 +83,6 @@ Set these in the environment or in a git-ignored `.env` file. All of them have l
 | `MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string |
 | `MONGO_DB_NAME` | `questline` | Database name |
 | `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000"]` | Web app origins allowed to call the API, as a JSON list |
+| `API_TOKEN` | none | When set, every `/api` request needs `Authorization: Bearer <token>`; the web app asks for it once. Leave unset locally, always set it in a deploy. |
+| `MCP_PATH_SECRET` | none | When set, MCP is served at `/mcp/<secret>` instead of `/mcp`, so only someone with the full URL can use it |
+| `MCP_ALLOWED_HOSTS` | `["127.0.0.1:*", "localhost:*", "[::1]:*"]` | `Host` headers MCP accepts, as a JSON list; add the deploy's public host name |
