@@ -46,6 +46,16 @@ Load the starter roadmap. **This deletes all existing goals, nodes, prerequisite
 python -m scripts.seed
 ```
 
+## MCP server
+
+The app serves an MCP server at `/mcp`, so an AI agent can read your goals, ask what to work on next and propose changes. Proposals arrive on the Changesets page and change nothing until you accept them.
+
+To use it from Claude Code while the backend runs locally:
+
+```bash
+claude mcp add --transport http questline http://localhost:8000/mcp
+```
+
 ## Docker
 
 ```bash

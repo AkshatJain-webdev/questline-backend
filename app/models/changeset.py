@@ -142,7 +142,7 @@ class ChangesetCreate(BaseModel):
     ops: list[Operation] = Field(min_length=1)
 
 
-# A batch of roadmap changes, reviewed in the Inbox and applied all at once or not at all.
+# A batch of roadmap changes, reviewed on the Changesets page and applied all at once or not at all.
 class Changeset(AppDBModel):
     COLLECTION: ClassVar[str] = "changesets"
 
