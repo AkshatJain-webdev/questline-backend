@@ -5,7 +5,7 @@ from typing import ClassVar, Self
 from pydantic import BaseModel
 
 from app.models.base import AppDBModel
-from app.models.common import PyObjectId
+from app.models.common import HourBucket, PyObjectId
 from app.models.node import Focus
 
 
@@ -38,6 +38,8 @@ class WorkSession(AppDBModel):
     suggestion_id: PyObjectId | None = None
     # Only set when the timer was used.
     timer: WorkSessionTimer | None = None
+    # Local part of the day the timer started in, for best hours.
+    hour_bucket: HourBucket | None = None
 
     # The running timer, if there is one; only one can run at a time.
     @classmethod

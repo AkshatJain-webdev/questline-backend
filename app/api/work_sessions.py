@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
+from app.api.local_time import UtcOffsetMinutes
 from app.models.common import PyObjectId
 from app.models.node import Focus, TimeDriftReason
 from app.models.work_session import WorkSession, WorkSessionOutcome
@@ -43,9 +44,11 @@ async def get_active_work_session() -> ActiveWorkSession | None:
 
 
 @router.post("/start", status_code=status.HTTP_201_CREATED)
-async def start_work_session(body: WorkSessionStart) -> WorkSession:
+async def start_work_session(
+    body: WorkSessionStart, utc_offset_minutes: UtcOffsetMinutes = 0
+) -> WorkSession:
     return await work_sessions.start_work_session(
-        body.node_id, body.focus_at_start, body.suggestion_id
+        body.node_id, body.focus_at_start, body.suggestion_id, utc_offset_minutes
     )
 
 

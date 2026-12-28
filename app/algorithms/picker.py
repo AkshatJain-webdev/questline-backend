@@ -59,8 +59,10 @@ def neglect_multiplier(goal: Goal, goal_days_idle: int, goal_minutes_last_week: 
 
 
 # Interview boost (M9) and review urgency are left out at their neutral values.
-def picker_score(bandit_sample: float, neglect: float, unlock_value: float) -> float:
-    return bandit_sample * neglect * (1 + 0.15 * math.log1p(unlock_value))
+def picker_score(
+    bandit_sample: float, neglect: float, unlock_value: float, best_hours_factor: float
+) -> float:
+    return bandit_sample * neglect * (1 + 0.15 * math.log1p(unlock_value)) * best_hours_factor
 
 
 def is_quick_option(node: Node, calibrated_minutes: int) -> bool:

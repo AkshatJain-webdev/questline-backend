@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from bson import ObjectId
 from pydantic import BaseModel
 
+from app.algorithms.hour_buckets import hour_bucket
 from app.algorithms.lifecycle import needs_test_pass
 from app.algorithms.picker import NEGLECT_WINDOW_DAYS, days_idle, minutes_logged
 from app.models.node import Focus, Node, NodeStatus, TimeDriftReason
@@ -100,7 +101,10 @@ async def _finish_node(
 
 
 async def start_work_session(
-    node_id: ObjectId, focus_at_start: Focus, suggestion_id: ObjectId | None
+    node_id: ObjectId,
+    focus_at_start: Focus,
+    suggestion_id: ObjectId | None,
+    utc_offset_minutes: int,
 ) -> WorkSession:
     node = await _get_open_node(node_id)
     if await WorkSession.get_active() is not None:
@@ -113,12 +117,14 @@ async def start_work_session(
         if suggestion.candidate_node_ids[0] != node.id:
             await record_best_pick_skipped(suggestion)
 
+    started_at = datetime.now(UTC)
     work_session = WorkSession(
         node_id=node.id,
         goal_id=node.goal_id,
         focus_at_start=focus_at_start,
         suggestion_id=suggestion_id,
-        timer=WorkSessionTimer(started_at=datetime.now(UTC)),
+        timer=WorkSessionTimer(started_at=started_at),
+        hour_bucket=hour_bucket(started_at, utc_offset_minutes),
     )
     await Node.replace(node.model_copy(update={"status": NodeStatus.IN_PROGRESS}))
     return await WorkSession.insert(work_session)

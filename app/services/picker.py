@@ -5,6 +5,7 @@ from bson import ObjectId
 from pydantic import BaseModel
 
 from app.algorithms.bandit import bandit_sample, with_decay
+from app.algorithms.best_hours import WINDOW, best_hours_factor, completion_rates
 from app.algorithms.calibration import calibrated_minutes, calibration_multiplier
 from app.algorithms.hour_buckets import hour_bucket
 from app.algorithms.picker import (
@@ -31,6 +32,8 @@ class ScoreBreakdown(BaseModel):
     score: float
     # Draw from the bandit arm for this goal, focus and time of day; 0.5 is neutral.
     bandit_sample: float
+    # 0.8 to 1.2: how often nodes of this focus get finished at this time of day; 1.0 is neutral.
+    best_hours_factor: float
     goal_days_idle: int
     goal_minutes_last_week: int
     nodes_brought_closer: int
@@ -104,6 +107,13 @@ async def pick(
     # Worked out on every call; there are too few nodes to be worth caching.
     gaps_by_candidate_id = remaining_gaps_if_done(candidates, nodes, await Prerequisite.find())
     current_hour_bucket = hour_bucket(now, utc_offset_minutes)
+    recent_timed_sessions = await WorkSession.find(
+        {"timer.started_at": {"$gte": now - WINDOW}, "hour_bucket": {"$ne": None}}
+    )
+    rates = completion_rates(recent_timed_sessions, {node.id: node for node in nodes}, now)
+    best_hours_by_node_id = {
+        node.id: best_hours_factor(rates, node.focus, current_hour_bucket) for node in candidates
+    }
     sample_by_node_id = {}
     for node in candidates:
         arm = with_decay(await get_arm(node.goal_id, node.focus, current_hour_bucket), now)
@@ -113,6 +123,7 @@ async def pick(
             sample_by_node_id[node.id],
             neglect_by_goal_id[node.goal_id],
             unlock_value(gaps_by_candidate_id[node.id]),
+            best_hours_by_node_id[node.id],
         )
         for node in candidates
     }
@@ -144,6 +155,7 @@ async def pick(
             score_breakdown=ScoreBreakdown(
                 score=score_by_node_id[card.id],
                 bandit_sample=sample_by_node_id[card.id],
+                best_hours_factor=best_hours_by_node_id[card.id],
                 goal_days_idle=activity_by_goal_id[card.goal_id].days_idle,
                 goal_minutes_last_week=activity_by_goal_id[card.goal_id].minutes_last_week,
                 nodes_brought_closer=len(gaps_by_candidate_id[card.id]),
