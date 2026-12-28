@@ -84,6 +84,8 @@ class NodeDetail(BaseModel):
 class SuggestionCard(BaseModel):
     node: NodeSummary
     goal_title: str
+    # est_minutes scaled by how long the user usually takes on this kind of node.
+    calibrated_minutes: int
     reasons: list[str]
 
 
@@ -172,7 +174,8 @@ async def suggest_next(
     """Up to five open nodes to work on now, best first, as on the app's Today screen.
 
     focus is the energy the user has (low, medium or deep); nodes needing more are left out.
-    Nodes estimated up to 1.25 times minutes_available are included. Goals that have been
+    Nodes whose calibrated minutes (the estimate scaled by the user's usual pace) are up to 1.25
+    times minutes_available are included. Goals that have been
     neglected, and nodes that unlock others, rank higher. To skip a goal, call again with its id
     added to avoid_goal_ids.
     """
@@ -182,7 +185,10 @@ async def suggest_next(
         candidate_count=result.candidate_count,
         cards=[
             SuggestionCard(
-                node=summarize(card.node), goal_title=card.goal.title, reasons=card.reasons
+                node=summarize(card.node),
+                goal_title=card.goal.title,
+                calibrated_minutes=card.calibrated_minutes,
+                reasons=card.reasons,
             )
             for card in result.items
         ],

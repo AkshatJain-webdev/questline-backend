@@ -24,13 +24,14 @@ NEGLECTED_REASON_MIN_DAYS = 3
 def is_candidate(
     node: Node,
     goal: Goal,
+    calibrated_minutes: int,
     focus: Focus,
     minutes_available: int,
     avoid_goal_ids: list[ObjectId],
 ) -> bool:
     return (
         FOCUS_LEVELS.index(node.focus) <= FOCUS_LEVELS.index(focus)
-        and node.est_minutes <= minutes_available * MINUTES_SLACK
+        and calibrated_minutes <= minutes_available * MINUTES_SLACK
         and goal.id not in avoid_goal_ids
         and not goal.archived
     )
@@ -64,11 +65,13 @@ def picker_score(neglect: float, unlock_value: float) -> float:
     return BANDIT_SAMPLE_STUB * neglect * (1 + 0.15 * math.log1p(unlock_value))
 
 
-def is_quick_option(node: Node) -> bool:
-    return node.focus == Focus.LOW and node.est_minutes <= QUICK_OPTION_MAX_MINUTES
+def is_quick_option(node: Node, calibrated_minutes: int) -> bool:
+    return node.focus == Focus.LOW and calibrated_minutes <= QUICK_OPTION_MAX_MINUTES
 
 
-def choose_cards(ranked_candidates: list[Node]) -> list[Node]:
+def choose_cards(
+    ranked_candidates: list[Node], calibrated_minutes_by_node_id: dict[ObjectId, int]
+) -> list[Node]:
     cards: list[Node] = []
     cards_per_goal: Counter[ObjectId] = Counter()
     for node in ranked_candidates:
@@ -80,9 +83,16 @@ def choose_cards(ranked_candidates: list[Node]) -> list[Node]:
         cards_per_goal[node.goal_id] += 1
 
     # There should always be something small to do, even on a bad day.
-    if any(is_quick_option(card) for card in cards):
+    if any(is_quick_option(card, calibrated_minutes_by_node_id[card.id]) for card in cards):
         return cards
-    quick_option = next((node for node in ranked_candidates if is_quick_option(node)), None)
+    quick_option = next(
+        (
+            node
+            for node in ranked_candidates
+            if is_quick_option(node, calibrated_minutes_by_node_id[node.id])
+        ),
+        None,
+    )
     if quick_option is None:
         return cards
     if len(cards) == CARD_COUNT:

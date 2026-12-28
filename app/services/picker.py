@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from bson import ObjectId
 from pydantic import BaseModel
 
+from app.algorithms.calibration import calibrated_minutes, calibration_multiplier
 from app.algorithms.picker import (
     card_reasons,
     choose_cards,
@@ -31,6 +32,8 @@ class ScoreBreakdown(BaseModel):
 class PickerCard(BaseModel):
     node: Node
     goal: Goal
+    # The estimate scaled by how long the user usually takes on this kind of node.
+    calibrated_minutes: int
     reasons: list[str]
     score_breakdown: ScoreBreakdown
 
@@ -48,11 +51,25 @@ async def pick(
     now = datetime.now(UTC)
     goals_by_id = {goal.id: goal for goal in await Goal.find()}
     nodes = await Node.find()
+    finished_nodes = [node for node in nodes if node.status == NodeStatus.DONE]
+    open_nodes = [node for node in nodes if node.status == NodeStatus.OPEN]
+    calibrated_minutes_by_node_id = {
+        node.id: calibrated_minutes(
+            node, calibration_multiplier(node.goal_id, node.focus, finished_nodes)
+        )
+        for node in open_nodes
+    }
     candidates = [
         node
-        for node in nodes
-        if node.status == NodeStatus.OPEN
-        and is_candidate(node, goals_by_id[node.goal_id], focus, minutes_available, avoid_goal_ids)
+        for node in open_nodes
+        if is_candidate(
+            node,
+            goals_by_id[node.goal_id],
+            calibrated_minutes_by_node_id[node.id],
+            focus,
+            minutes_available,
+            avoid_goal_ids,
+        )
     ]
 
     # Any work session counts as started, even a timer that's still running.
@@ -78,7 +95,7 @@ async def pick(
 
     # Highest score first; slug breaks ties so the same data always gives the same order.
     ranked_candidates = sorted(candidates, key=lambda node: (-score_by_node_id[node.id], node.slug))
-    cards = choose_cards(ranked_candidates)
+    cards = choose_cards(ranked_candidates, calibrated_minutes_by_node_id)
 
     suggestion = await Suggestion.insert(
         Suggestion(
@@ -93,6 +110,7 @@ async def pick(
         PickerCard(
             node=card,
             goal=goals_by_id[card.goal_id],
+            calibrated_minutes=calibrated_minutes_by_node_id[card.id],
             reasons=card_reasons(
                 card.goal_id in worked_goal_ids,
                 activity_by_goal_id[card.goal_id].days_idle,
