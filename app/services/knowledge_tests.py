@@ -16,11 +16,11 @@ from app.algorithms.knowledge_tests import (
     covered_node_ids,
 )
 from app.llm.client import complete_json
-from app.models.attempt import Attempt, QuestionResult
+from app.models.attempt import Attempt, AttemptGrade, QuestionResult
 from app.models.common import PyObjectId
 from app.models.goal import Goal
 from app.models.knowledge_test import KnowledgeTest, KnowledgeTestScope
-from app.models.node import Node, NodeStatus
+from app.models.node import Node, NodeStatus, RequiredTest
 from app.models.question import Question, QuestionAuthor, QuestionContent, QuestionType
 from app.models.user_settings import UserSettings
 from app.services.errors import AppError, ConflictError, InvalidError, NotFoundError
@@ -198,7 +198,7 @@ async def _create_test(
 
 async def start_node_test(node_id: ObjectId, is_gate: bool) -> KnowledgeTestDetail:
     root = await get_node(node_id)
-    if is_gate and root.test_id is not None:
+    if is_gate and root.required_test is not None:
         raise ConflictError("This node already requires a test")
     if is_gate and root.status in (NodeStatus.DONE, NodeStatus.ARCHIVED):
         raise ConflictError(f"A {root.status} node can't start requiring a test")
@@ -208,7 +208,8 @@ async def start_node_test(node_id: ObjectId, is_gate: bool) -> KnowledgeTestDeta
     chosen = choose_questions(questions, node_ids, QUESTIONS_PER_NODE_TEST, random.Random())
     knowledge_test = await _create_test(KnowledgeTestScope.NODE, root.id, node_ids, chosen, is_gate)
     if is_gate:
-        await Node.update(root.id, {"test_id": knowledge_test.id, "test_passed_at": None})
+        required_test = RequiredTest(knowledge_test_id=knowledge_test.id)
+        await Node.update(root.id, {"required_test": required_test.model_dump()})
     return await _detail(knowledge_test)
 
 
@@ -249,7 +250,7 @@ async def _attempt_detail(attempt: Attempt) -> AttemptDetail:
         node.id: node for node in await Node.find({"_id": {"$in": knowledge_test.node_ids}})
     }
     weakest_nodes = []
-    if attempt.graded_at is not None:
+    if attempt.grade is not None:
         node_id_by_question_id = {
             question.id: question.node_id for question in questions_by_id.values()
         }
@@ -276,15 +277,12 @@ async def _attempt_detail(attempt: Attempt) -> AttemptDetail:
 async def _save_attempt(attempt: Attempt, knowledge_test: KnowledgeTest) -> Attempt:
     if all(result.score is not None for result in attempt.results):
         score = attempt_score(attempt.results)
-        attempt = attempt.model_copy(
-            update={
-                "score": score,
-                "passed": score >= knowledge_test.pass_mark,
-                "graded_at": datetime.now(UTC),
-            }
+        grade = AttemptGrade(
+            score=score, passed=score >= knowledge_test.pass_mark, graded_at=datetime.now(UTC)
         )
+        attempt = attempt.model_copy(update={"grade": grade})
     await Attempt.replace(attempt)
-    if attempt.graded_at is None:
+    if attempt.grade is None:
         return attempt
 
     questions = await Question.find({"_id": {"$in": knowledge_test.question_ids}})
@@ -293,8 +291,15 @@ async def _save_attempt(attempt: Attempt, knowledge_test: KnowledgeTest) -> Atte
     )
     # Passing the test a node requires lets it be finished, and completes a waiting rollup.
     root = await Node.get(knowledge_test.root_node_id) if knowledge_test.root_node_id else None
-    if attempt.passed and root is not None and root.test_id == knowledge_test.id:
-        await Node.update(root.id, {"test_passed_at": attempt.graded_at})
+    required_test = root.required_test if root is not None else None
+    if (
+        attempt.grade.passed
+        and required_test is not None
+        and required_test.knowledge_test_id == knowledge_test.id
+    ):
+        await Node.update(
+            knowledge_test.root_node_id, {"required_test.passed_at": attempt.grade.graded_at}
+        )
         await recompute_statuses([root.id])
     return attempt
 
@@ -392,7 +397,7 @@ async def get_attempt(attempt_id: ObjectId) -> AttemptDetail:
 
 
 async def list_ungraded_attempts() -> list[UngradedAttempt]:
-    attempts = await Attempt.find({"graded_at": None}, sort=[("submitted_at", 1)])
+    attempts = await Attempt.find({"grade": None}, sort=[("submitted_at", 1)])
     question_ids = [result.question_id for attempt in attempts for result in attempt.results]
     questions_by_id = {
         question.id: question for question in await Question.find({"_id": {"$in": question_ids}})
@@ -421,7 +426,7 @@ async def list_ungraded_attempts() -> list[UngradedAttempt]:
 
 async def grade_answers(attempt_id: ObjectId, grades: list[AnswerGrade]) -> AttemptDetail:
     attempt = await _get_attempt(attempt_id)
-    if attempt.graded_at is not None:
+    if attempt.grade is not None:
         raise ConflictError("This attempt is already graded")
     waiting_ids = {result.question_id for result in attempt.results if result.score is None}
     not_waiting = {grade.question_id for grade in grades} - waiting_ids

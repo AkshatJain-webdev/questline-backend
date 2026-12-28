@@ -46,7 +46,7 @@ async def create_indexes() -> None:
     await db["work_sessions"].create_index("logged_at")
     await db["changesets"].create_index("created_at")
     await db["questions"].create_index("node_id")
-    await db["attempts"].create_index("graded_at")
+    await db["attempts"].create_index("grade")
     await db["review_states"].create_index("node_id", unique=True)
     await db["review_states"].create_index("due_at")
 

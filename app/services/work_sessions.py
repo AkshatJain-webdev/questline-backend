@@ -8,7 +8,7 @@ from app.algorithms.picker import NEGLECT_WINDOW_DAYS, days_idle, minutes_logged
 from app.models.node import Focus, Node, NodeStatus, TimeDriftReason
 from app.models.prerequisite import Prerequisite
 from app.models.suggestion import Suggestion
-from app.models.work_session import WorkSession, WorkSessionOutcome
+from app.models.work_session import WorkSession, WorkSessionOutcome, WorkSessionTimer
 from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
 from app.services.nodes import get_node
@@ -114,7 +114,7 @@ async def start_work_session(
         goal_id=node.goal_id,
         focus_at_start=focus_at_start,
         suggestion_id=suggestion_id,
-        timer_started_at=datetime.now(UTC),
+        timer=WorkSessionTimer(started_at=datetime.now(UTC)),
     )
     await Node.replace(node.model_copy(update={"status": NodeStatus.IN_PROGRESS}))
     return await WorkSession.insert(work_session)
@@ -136,11 +136,11 @@ async def end_work_session(
     _check_test_passed(node, outcome)
     _check_time_drift_reason(outcome, time_drift_reason)
 
+    # Only a running timer can be ended, and it always has one.
+    assert work_session.timer is not None
     ended_at = datetime.now(UTC)
     if minutes is None:
-        # Only a running timer reaches here, so timer_started_at is always set.
-        assert work_session.timer_started_at is not None
-        minutes = int((ended_at - work_session.timer_started_at).total_seconds() // 60)
+        minutes = int((ended_at - work_session.timer.started_at).total_seconds() // 60)
 
     ended = work_session.model_copy(
         update={
@@ -148,7 +148,7 @@ async def end_work_session(
             "logged_at": ended_at,
             "outcome": outcome,
             "note": note,
-            "timer_ended_at": ended_at,
+            "timer": work_session.timer.model_copy(update={"ended_at": ended_at}),
         }
     )
     await WorkSession.replace(ended)

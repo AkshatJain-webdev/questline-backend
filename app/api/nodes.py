@@ -20,7 +20,6 @@ class NodeCreate(BaseModel):
     done_criteria: str
     optional: bool = False
     score: int = 1
-    test_id: PyObjectId | None = None
     required_open_score: int | None = None
     est_minutes: int
     focus: Focus
@@ -41,6 +40,11 @@ async def create_node(body: NodeCreate) -> Node:
 @router.patch("/{node_id}")
 async def update_node(node_id: PyObjectId, body: NodeUpdate) -> Node:
     return await nodes.update_node(node_id, body.model_dump(exclude_unset=True))
+
+
+@router.delete("/{node_id}/required-test")
+async def remove_required_test(node_id: PyObjectId) -> Node:
+    return await nodes.remove_required_test(node_id)
 
 
 @router.delete("/{node_id}", status_code=status.HTTP_204_NO_CONTENT)

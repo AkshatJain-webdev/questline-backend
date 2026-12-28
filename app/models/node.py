@@ -28,6 +28,13 @@ class TimeDriftReason(StrEnum):
     SLOW = "slow"
 
 
+# A test the node must pass before it can be done.
+class RequiredTest(BaseModel):
+    knowledge_test_id: PyObjectId
+    # When an attempt on it passed; empty until then.
+    passed_at: datetime | None = None
+
+
 class Node(AppDBModel):
     COLLECTION: ClassVar[str] = "nodes"
 
@@ -44,10 +51,7 @@ class Node(AppDBModel):
     optional: bool = False
     # What this node is worth, once done, to anything that depends on it.
     score: int = 1
-    # If set, this node can only reach done once that test is passed.
-    test_id: PyObjectId | None = None
-    # When an attempt on test_id passed; empty until then.
-    test_passed_at: datetime | None = None
+    required_test: RequiredTest | None = None
     # Unlocks once the done prerequisites' scores add up to this; None = all of them.
     required_open_score: int | None = None
     est_minutes: int
@@ -78,7 +82,6 @@ class NodeUpdate(BaseModel):
     done_criteria: str | None = None
     optional: bool | None = None
     score: int | None = None
-    test_id: PyObjectId | None = None
     required_open_score: int | None = None
     est_minutes: int | None = None
     focus: Focus | None = None

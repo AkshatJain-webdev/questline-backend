@@ -123,6 +123,16 @@ async def update_node(node_id: ObjectId, changes: dict[str, Any]) -> Node:
     return await get_node(node_id)
 
 
+async def remove_required_test(node_id: ObjectId) -> Node:
+    node = await get_node(node_id)
+    if node.required_test is None:
+        raise ConflictError("This node doesn't require a test")
+    await Node.update(node_id, {"required_test": None})
+    # A rollup that was only waiting for its test completes now.
+    await recompute_statuses([node_id])
+    return await get_node(node_id)
+
+
 async def archive_node(node_id: ObjectId) -> Node:
     node = await get_node(node_id)
     if node.status == NodeStatus.ARCHIVED:

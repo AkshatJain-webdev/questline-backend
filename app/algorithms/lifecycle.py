@@ -3,7 +3,7 @@ from app.models.node import Node, NodeStatus
 
 
 def needs_test_pass(node: Node) -> bool:
-    return node.test_id is not None and node.test_passed_at is None
+    return node.required_test is not None and node.required_test.passed_at is None
 
 
 def next_status(node: Node, prerequisite_nodes: list[Node]) -> NodeStatus:

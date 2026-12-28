@@ -15,16 +15,21 @@ class QuestionResult(BaseModel):
     feedback: str = ""
 
 
-# One go at a test. The score and pass are set once every answer has a grade.
+class AttemptGrade(BaseModel):
+    # 0 to 100.
+    score: int
+    passed: bool
+    graded_at: datetime
+
+
+# One go at a test.
 class Attempt(AppDBModel):
     COLLECTION: ClassVar[str] = "attempts"
 
     knowledge_test_id: PyObjectId
     results: list[QuestionResult]
-    # 0 to 100.
-    score: int | None = None
-    passed: bool | None = None
     submitted_at: datetime
-    graded_at: datetime | None = None
+    # Set once every answer has a grade.
+    grade: AttemptGrade | None = None
     # Why grading with the saved Claude key failed; the attempt then waits for a grade over MCP.
     grading_error: str | None = None

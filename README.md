@@ -46,6 +46,14 @@ Load the starter roadmap. **This deletes all existing goals, nodes, prerequisite
 python -m scripts.seed
 ```
 
+## Migrating existing data
+
+After pulling a change that reshapes stored documents, run its migration once. It only touches documents still in the old shape, so running it again is harmless:
+
+```bash
+python -m scripts.migrate_nested_fields
+```
+
 ## MCP server
 
 The app serves an MCP server at `/mcp`, so an AI agent can read your goals, ask what to work on next and propose changes. Proposals arrive on the Changesets page and change nothing until you accept them.

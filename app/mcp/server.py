@@ -294,6 +294,9 @@ async def grade_answers(attempt_id: PyObjectId, grades: list[AnswerGrade]) -> Gr
     worked out once all its answers have a grade.
     """
     detail = await knowledge_tests.grade_answers(attempt_id, grades)
+    grade = detail.attempt.grade
     return GradeAnswersResult(
-        attempt_id=detail.attempt.id, score=detail.attempt.score, passed=detail.attempt.passed
+        attempt_id=detail.attempt.id,
+        score=grade.score if grade else None,
+        passed=grade.passed if grade else None,
     )
