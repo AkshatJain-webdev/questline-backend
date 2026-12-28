@@ -1,8 +1,17 @@
 from datetime import date, datetime, time
+from enum import StrEnum
 from typing import Annotated, Any
 
 from bson import ObjectId
 from pydantic import PlainSerializer, PlainValidator, SerializationInfo, WithJsonSchema
+
+
+# Parts of the user's local day: morning 5-12, afternoon 12-17, evening 17-21, night 21-5.
+class HourBucket(StrEnum):
+    MORNING = "morning"
+    AFTERNOON = "afternoon"
+    EVENING = "evening"
+    NIGHT = "night"
 
 
 def _to_object_id(value: Any) -> ObjectId:

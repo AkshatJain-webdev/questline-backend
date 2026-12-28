@@ -9,6 +9,7 @@ from app.models.node import Focus, Node, NodeStatus, TimeDriftReason
 from app.models.prerequisite import Prerequisite
 from app.models.suggestion import Suggestion
 from app.models.work_session import WorkSession, WorkSessionOutcome, WorkSessionTimer
+from app.services.bandit import record_best_pick_skipped, record_chosen_card
 from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
 from app.services.nodes import get_node
@@ -104,10 +105,13 @@ async def start_work_session(
     node = await _get_open_node(node_id)
     if await WorkSession.get_active() is not None:
         raise ConflictError("A timer is already running; end it first")
-    if suggestion_id is not None and not await Suggestion.update(
-        suggestion_id, {"chosen_node_id": node.id}
-    ):
-        raise NotFoundError(f"Suggestion {suggestion_id} not found")
+    if suggestion_id is not None:
+        suggestion = await Suggestion.get(suggestion_id)
+        if suggestion is None:
+            raise NotFoundError(f"Suggestion {suggestion_id} not found")
+        await Suggestion.update(suggestion_id, {"chosen_node_id": node.id})
+        if suggestion.candidate_node_ids[0] != node.id:
+            await record_best_pick_skipped(suggestion)
 
     work_session = WorkSession(
         node_id=node.id,
@@ -152,6 +156,7 @@ async def end_work_session(
         }
     )
     await WorkSession.replace(ended)
+    await record_chosen_card(ended, node)
     await _finish_node(node, minutes, outcome, time_drift_reason)
     return ended
 

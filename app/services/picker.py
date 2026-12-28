@@ -1,9 +1,12 @@
+import random
 from datetime import UTC, datetime
 
 from bson import ObjectId
 from pydantic import BaseModel
 
+from app.algorithms.bandit import bandit_sample, with_decay
 from app.algorithms.calibration import calibrated_minutes, calibration_multiplier
+from app.algorithms.hour_buckets import hour_bucket
 from app.algorithms.picker import (
     card_reasons,
     choose_cards,
@@ -18,12 +21,16 @@ from app.models.node import Focus, Node, NodeStatus
 from app.models.prerequisite import Prerequisite
 from app.models.suggestion import Suggestion
 from app.models.work_session import WorkSession
+from app.services.bandit import get_arm, record_best_pick_skipped
+from app.services.errors import NotFoundError
 from app.services.work_sessions import get_goal_activity
 
 
 # The numbers behind a card's score, so the app can explain why it ranks where it does.
 class ScoreBreakdown(BaseModel):
     score: float
+    # Draw from the bandit arm for this goal, focus and time of day; 0.5 is neutral.
+    bandit_sample: float
     goal_days_idle: int
     goal_minutes_last_week: int
     nodes_brought_closer: int
@@ -46,8 +53,18 @@ class PickerResult(BaseModel):
 
 
 async def pick(
-    focus: Focus, minutes_available: int, avoid_goal_ids: list[ObjectId]
+    focus: Focus,
+    minutes_available: int,
+    avoid_goal_ids: list[ObjectId],
+    utc_offset_minutes: int,
+    rng: random.Random,
+    skipped_suggestion_id: ObjectId | None = None,
 ) -> PickerResult:
+    if skipped_suggestion_id is not None:
+        skipped_suggestion = await Suggestion.get(skipped_suggestion_id)
+        if skipped_suggestion is None:
+            raise NotFoundError(f"Suggestion {skipped_suggestion_id} not found")
+        await record_best_pick_skipped(skipped_suggestion)
     now = datetime.now(UTC)
     goals_by_id = {goal.id: goal for goal in await Goal.find()}
     nodes = await Node.find()
@@ -86,9 +103,16 @@ async def pick(
 
     # Worked out on every call; there are too few nodes to be worth caching.
     gaps_by_candidate_id = remaining_gaps_if_done(candidates, nodes, await Prerequisite.find())
+    current_hour_bucket = hour_bucket(now, utc_offset_minutes)
+    sample_by_node_id = {}
+    for node in candidates:
+        arm = with_decay(await get_arm(node.goal_id, node.focus, current_hour_bucket), now)
+        sample_by_node_id[node.id] = bandit_sample(arm, rng)
     score_by_node_id = {
         node.id: picker_score(
-            neglect_by_goal_id[node.goal_id], unlock_value(gaps_by_candidate_id[node.id])
+            sample_by_node_id[node.id],
+            neglect_by_goal_id[node.goal_id],
+            unlock_value(gaps_by_candidate_id[node.id]),
         )
         for node in candidates
     }
@@ -100,6 +124,7 @@ async def pick(
     suggestion = await Suggestion.insert(
         Suggestion(
             created_at=now,
+            hour_bucket=current_hour_bucket,
             focus=focus,
             minutes_available=minutes_available,
             avoid_goal_ids=avoid_goal_ids,
@@ -118,6 +143,7 @@ async def pick(
             ),
             score_breakdown=ScoreBreakdown(
                 score=score_by_node_id[card.id],
+                bandit_sample=sample_by_node_id[card.id],
                 goal_days_idle=activity_by_goal_id[card.goal_id].days_idle,
                 goal_minutes_last_week=activity_by_goal_id[card.goal_id].minutes_last_week,
                 nodes_brought_closer=len(gaps_by_candidate_id[card.id]),

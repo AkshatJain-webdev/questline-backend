@@ -1,4 +1,5 @@
 import functools
+import random
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
@@ -169,7 +170,10 @@ async def get_node(node_id: PyObjectId | None = None, slug: str | None = None) -
 
 @tool
 async def suggest_next(
-    focus: Focus, minutes_available: int, avoid_goal_ids: list[PyObjectId] | None = None
+    focus: Focus,
+    minutes_available: int,
+    avoid_goal_ids: list[PyObjectId] | None = None,
+    utc_offset_minutes: int = 0,
 ) -> SuggestNextResult:
     """Up to five open nodes to work on now, best first, as on the app's Today screen.
 
@@ -177,9 +181,12 @@ async def suggest_next(
     Nodes whose calibrated minutes (the estimate scaled by the user's usual pace) are up to 1.25
     times minutes_available are included. Goals that have been
     neglected, and nodes that unlock others, rank higher. To skip a goal, call again with its id
-    added to avoid_goal_ids.
+    added to avoid_goal_ids. utc_offset_minutes is how far the user's clock is ahead of UTC
+    (330 in India); it tells which part of their day it is.
     """
-    result = await picker.pick(focus, minutes_available, avoid_goal_ids or [])
+    result = await picker.pick(
+        focus, minutes_available, avoid_goal_ids or [], utc_offset_minutes, random.Random()
+    )
     return SuggestNextResult(
         suggestion_id=result.suggestion_id,
         candidate_count=result.candidate_count,

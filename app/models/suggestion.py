@@ -4,7 +4,7 @@ from typing import ClassVar
 from pydantic import Field
 
 from app.models.base import AppDBModel
-from app.models.common import PyObjectId
+from app.models.common import HourBucket, PyObjectId
 from app.models.node import Focus
 
 
@@ -13,6 +13,8 @@ class Suggestion(AppDBModel):
     COLLECTION: ClassVar[str] = "suggestions"
 
     created_at: datetime
+    # In the user's local time, for the bandit; empty on suggestions from before it existed.
+    hour_bucket: HourBucket | None = None
     focus: Focus
     minutes_available: int
     avoid_goal_ids: list[PyObjectId] = Field(default_factory=list)

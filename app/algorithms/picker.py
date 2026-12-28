@@ -13,8 +13,6 @@ FOCUS_LEVELS = [Focus.LOW, Focus.MEDIUM, Focus.DEEP]
 MINUTES_SLACK = 1.25
 # Idle days stop adding neglect after a week, so only the last week of work sessions is needed.
 NEGLECT_WINDOW_DAYS = 7
-# Stands in for the Thompson-sampling draw until the bandit arrives in M7.
-BANDIT_SAMPLE_STUB = 0.5
 CARD_COUNT = 5
 MAX_CARDS_PER_GOAL = 2
 QUICK_OPTION_MAX_MINUTES = 15
@@ -60,9 +58,9 @@ def neglect_multiplier(goal: Goal, goal_days_idle: int, goal_minutes_last_week: 
     return 1 + 0.12 * goal_days_idle + 0.5 * week_deficit
 
 
-# Interview boost (M9), review urgency (M6) and best hours (M7) are left out at their neutral values.
-def picker_score(neglect: float, unlock_value: float) -> float:
-    return BANDIT_SAMPLE_STUB * neglect * (1 + 0.15 * math.log1p(unlock_value))
+# Interview boost (M9) and review urgency are left out at their neutral values.
+def picker_score(bandit_sample: float, neglect: float, unlock_value: float) -> float:
+    return bandit_sample * neglect * (1 + 0.15 * math.log1p(unlock_value))
 
 
 def is_quick_option(node: Node, calibrated_minutes: int) -> bool:

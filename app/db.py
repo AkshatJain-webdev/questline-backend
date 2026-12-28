@@ -49,6 +49,9 @@ async def create_indexes() -> None:
     await db["attempts"].create_index("grade")
     await db["review_states"].create_index("node_id", unique=True)
     await db["review_states"].create_index("due_at")
+    await db["bandit_arms"].create_index(
+        [("goal_id", ASCENDING), ("focus", ASCENDING), ("hour_bucket", ASCENDING)], unique=True
+    )
 
 
 @asynccontextmanager
