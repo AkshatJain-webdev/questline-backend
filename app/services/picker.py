@@ -53,6 +53,11 @@ class PickerCard(BaseModel):
     score_breakdown: ScoreBreakdown
 
 
+class ChosenSuggestions(BaseModel):
+    candidate_count: int
+    cards: list[PickerCard]
+
+
 class PickerResult(BaseModel):
     suggestion_id: PyObjectId
     # How many nodes fit the focus and minutes, before cards were chosen.
@@ -60,20 +65,15 @@ class PickerResult(BaseModel):
     items: list[PickerCard]
 
 
-async def pick(
+# Ranks without logging a Suggestion; minutes_available None means any length fits.
+async def choose_suggestions(
     focus: Focus,
-    minutes_available: int,
+    minutes_available: int | None,
     avoid_goal_ids: list[ObjectId],
     utc_offset_minutes: int,
     rng: random.Random,
-    skipped_suggestion_id: ObjectId | None = None,
-) -> PickerResult:
-    if skipped_suggestion_id is not None:
-        skipped_suggestion = await Suggestion.get(skipped_suggestion_id)
-        if skipped_suggestion is None:
-            raise NotFoundError(f"Suggestion {skipped_suggestion_id} not found")
-        await record_best_pick_skipped(skipped_suggestion)
-    now = datetime.now(UTC)
+    now: datetime,
+) -> ChosenSuggestions:
     goals_by_id = {goal.id: goal for goal in await Goal.find()}
     nodes = await Node.find()
     finished_nodes = [node for node in nodes if node.status == NodeStatus.DONE]
@@ -146,17 +146,7 @@ async def pick(
     ranked_candidates = sorted(candidates, key=lambda node: (-score_by_node_id[node.id], node.slug))
     cards = choose_cards(ranked_candidates, calibrated_minutes_by_node_id)
 
-    suggestion = await Suggestion.insert(
-        Suggestion(
-            created_at=now,
-            hour_bucket=current_hour_bucket,
-            focus=focus,
-            minutes_available=minutes_available,
-            avoid_goal_ids=avoid_goal_ids,
-            candidate_node_ids=[card.id for card in cards],
-        )
-    )
-    items = [
+    picker_cards = [
         PickerCard(
             node=card,
             goal=goals_by_id[card.goal_id],
@@ -179,4 +169,36 @@ async def pick(
         )
         for card in cards
     ]
-    return PickerResult(suggestion_id=suggestion.id, candidate_count=len(candidates), items=items)
+    return ChosenSuggestions(candidate_count=len(candidates), cards=picker_cards)
+
+
+async def pick(
+    focus: Focus,
+    minutes_available: int,
+    avoid_goal_ids: list[ObjectId],
+    utc_offset_minutes: int,
+    rng: random.Random,
+    skipped_suggestion_id: ObjectId | None = None,
+) -> PickerResult:
+    if skipped_suggestion_id is not None:
+        skipped_suggestion = await Suggestion.get(skipped_suggestion_id)
+        if skipped_suggestion is None:
+            raise NotFoundError(f"Suggestion {skipped_suggestion_id} not found")
+        await record_best_pick_skipped(skipped_suggestion)
+    now = datetime.now(UTC)
+    chosen = await choose_suggestions(
+        focus, minutes_available, avoid_goal_ids, utc_offset_minutes, rng, now
+    )
+    suggestion = await Suggestion.insert(
+        Suggestion(
+            created_at=now,
+            hour_bucket=hour_bucket(now, utc_offset_minutes),
+            focus=focus,
+            minutes_available=minutes_available,
+            avoid_goal_ids=avoid_goal_ids,
+            candidate_node_ids=[card.node.id for card in chosen.cards],
+        )
+    )
+    return PickerResult(
+        suggestion_id=suggestion.id, candidate_count=chosen.candidate_count, items=chosen.cards
+    )

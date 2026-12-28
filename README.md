@@ -66,6 +66,12 @@ To use it from Claude Code while the backend runs locally:
 claude mcp add --transport http questline http://localhost:8000/mcp
 ```
 
+### Morning message
+
+With Questline added to Claude as a connector (see [Deploy](#deploy)), create a scheduled task there with this prompt. Replace 330 with how many minutes your clock is ahead of UTC:
+
+> Call `get_daily_brief` on the Questline connector with `utc_offset_minutes` 330. Write me a message of at most 6 lines: the most neglected goal and one node for it, reviews due, and one low-energy option. No pep talk.
+
 ## GitHub commits
 
 A push to GitHub can attach its commits to nodes as evidence. Name the node by its slug in the commit message:

@@ -17,6 +17,7 @@ from app.models.prerequisite import Prerequisite
 from app.models.question import QuestionAuthor, QuestionContent
 from app.services import (
     changesets,
+    daily_brief,
     goals,
     interviews,
     knowledge_tests,
@@ -24,6 +25,7 @@ from app.services import (
     picker,
     prerequisites,
 )
+from app.services.daily_brief import DailyBrief
 from app.services.errors import AppError
 from app.services.goals import GoalOverview
 from app.services.interviews import AssistantMatch, InterviewDetail
@@ -189,6 +191,19 @@ async def get_overview() -> list[GoalOverview]:
     minutes_last_week is compared against the goal's weekly_min_minutes.
     """
     return await goals.get_overview()
+
+
+@tool
+async def get_daily_brief(utc_offset_minutes: int = 0) -> DailyBrief:
+    """What matters today, for a short morning message.
+
+    neglected_goals have had no work for 3 days or more, most neglected first; days_idle stops
+    counting at 7, and next_node is the best thing to do on that goal. suggestions has one node per
+    energy level, for about 30 (low), 60 (medium) and 90 (deep) minutes. forecast_alerts are goals
+    less than 50% likely to be ready by their target date or interview. utc_offset_minutes is how
+    far the user's clock is ahead of UTC (330 in India); it decides which day today is.
+    """
+    return await daily_brief.get_daily_brief(utc_offset_minutes)
 
 
 @tool

@@ -24,12 +24,12 @@ def is_candidate(
     goal: Goal,
     calibrated_minutes: int,
     focus: Focus,
-    minutes_available: int,
+    minutes_available: int | None,
     avoid_goal_ids: list[ObjectId],
 ) -> bool:
     return (
         FOCUS_LEVELS.index(node.focus) <= FOCUS_LEVELS.index(focus)
-        and calibrated_minutes <= minutes_available * MINUTES_SLACK
+        and (minutes_available is None or calibrated_minutes <= minutes_available * MINUTES_SLACK)
         and goal.id not in avoid_goal_ids
         and not goal.archived
     )

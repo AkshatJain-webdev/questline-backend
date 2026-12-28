@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     cors_allowed_origins: list[str] = ["http://localhost:3000"]
     # When set, every /api request needs "Authorization: Bearer <token>". Always set it in a deploy.
     api_token: str | None = None
-    # When set, MCP is served at /mcp/<secret> instead of /mcp, until OAuth arrives in M10.
+    # When set, MCP is served at /mcp/<secret> instead of /mcp.
     mcp_path_secret: str | None = None
     # Host headers MCP accepts, against DNS rebinding; a deploy adds its public host name.
     mcp_allowed_hosts: list[str] = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
