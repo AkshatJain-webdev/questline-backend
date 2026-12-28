@@ -9,6 +9,7 @@ from app.models.knowledge_test import KnowledgeTest
 from app.models.node import Node
 from app.models.prerequisite import Prerequisite
 from app.models.question import Question
+from app.models.review_state import ReviewState
 from app.models.work_session import WorkSession
 from app.services.goals import create_goal
 from app.services.nodes import create_node
@@ -24,6 +25,7 @@ async def main() -> None:
         await Attempt.delete_many({})
         await KnowledgeTest.delete_many({})
         await Question.delete_many({})
+        await ReviewState.delete_many({})
         await WorkSession.delete_many({})
         await Prerequisite.delete_many({})
         await Node.delete_many({})

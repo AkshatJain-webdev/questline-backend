@@ -8,6 +8,8 @@ from app.models.question import Question
 QUESTIONS_PER_NODE_TEST = 8
 # With a saved key, a node with fewer unused questions than this gets a fresh batch.
 MIN_UNUSED_QUESTIONS = 4
+REVIEW_TEST_MAX_NODES = 5
+REVIEW_QUESTIONS_PER_NODE = 2
 
 
 # A node with children is tested through its leaf descendants; a parent has no material of its own.

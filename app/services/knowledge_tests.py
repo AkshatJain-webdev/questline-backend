@@ -10,6 +10,8 @@ from app.algorithms.grading import attempt_score, grade_in_code, weakest_node_id
 from app.algorithms.knowledge_tests import (
     MIN_UNUSED_QUESTIONS,
     QUESTIONS_PER_NODE_TEST,
+    REVIEW_QUESTIONS_PER_NODE,
+    REVIEW_TEST_MAX_NODES,
     choose_questions,
     covered_node_ids,
 )
@@ -24,6 +26,7 @@ from app.models.user_settings import UserSettings
 from app.services.errors import AppError, ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
 from app.services.nodes import get_node
+from app.services.reviews import list_due_reviews, record_attempt_reviews
 from app.services.user_settings import get_user_settings
 
 
@@ -136,6 +139,63 @@ async def _detail(knowledge_test: KnowledgeTest) -> KnowledgeTestDetail:
     )
 
 
+# Generates questions for nodes running low when a key is saved; every node must end up with some.
+async def _ensure_questions(nodes: list[Node]) -> list[Question]:
+    node_ids = [node.id for node in nodes]
+    questions = await Question.find({"node_id": {"$in": node_ids}})
+
+    user_settings = await get_user_settings()
+    if user_settings.anthropic_api_key is not None:
+        goals_by_id = {
+            goal.id: goal
+            for goal in await Goal.find({"_id": {"$in": [node.goal_id for node in nodes]}})
+        }
+        nodes_running_low = [
+            node
+            for node in nodes
+            if sum(
+                question.node_id == node.id and question.times_used == 0 for question in questions
+            )
+            < MIN_UNUSED_QUESTIONS
+        ]
+        generated = await asyncio.gather(
+            *(
+                _generate_questions(node, goals_by_id[node.goal_id], user_settings)
+                for node in nodes_running_low
+            )
+        )
+        questions += [question for node_questions in generated for question in node_questions]
+
+    nodes_with_questions = {question.node_id for question in questions}
+    missing_slugs = [node.slug for node in nodes if node.id not in nodes_with_questions]
+    if missing_slugs:
+        raise ConflictError(
+            f"No questions yet for {', '.join(sorted(missing_slugs))}. Add your Claude API key "
+            "in Settings, or ask an assistant connected to Questline to write questions for them."
+        )
+    return questions
+
+
+async def _create_test(
+    scope: KnowledgeTestScope,
+    root_node_id: ObjectId | None,
+    node_ids: list[ObjectId],
+    chosen: list[Question],
+    is_gate: bool,
+) -> KnowledgeTest:
+    for question in chosen:
+        await Question.update(question.id, {"times_used": question.times_used + 1})
+    knowledge_test = KnowledgeTest(
+        scope=scope,
+        root_node_id=root_node_id,
+        node_ids=node_ids,
+        question_ids=[question.id for question in chosen],
+        is_gate=is_gate,
+        created_at=datetime.now(UTC),
+    )
+    return await KnowledgeTest.insert(knowledge_test)
+
+
 async def start_node_test(node_id: ObjectId, is_gate: bool) -> KnowledgeTestDetail:
     root = await get_node(node_id)
     if is_gate and root.test_id is not None:
@@ -144,52 +204,23 @@ async def start_node_test(node_id: ObjectId, is_gate: bool) -> KnowledgeTestDeta
         raise ConflictError(f"A {root.status} node can't start requiring a test")
     goal_nodes = await Node.find({"goal_id": root.goal_id, "status": {"$ne": NodeStatus.ARCHIVED}})
     node_ids = covered_node_ids(root, goal_nodes)
-    questions = await Question.find({"node_id": {"$in": node_ids}})
-
-    user_settings = await get_user_settings()
-    if user_settings.anthropic_api_key is not None:
-        goal = await Goal.get(root.goal_id)
-        assert goal is not None
-        nodes_running_low = [
-            node
-            for node in goal_nodes
-            if node.id in node_ids
-            and sum(
-                question.node_id == node.id and question.times_used == 0 for question in questions
-            )
-            < MIN_UNUSED_QUESTIONS
-        ]
-        generated = await asyncio.gather(
-            *(_generate_questions(node, goal, user_settings) for node in nodes_running_low)
-        )
-        questions += [question for node_questions in generated for question in node_questions]
-
-    nodes_with_questions = {question.node_id for question in questions}
-    missing_slugs = [
-        node.slug
-        for node in goal_nodes
-        if node.id in node_ids and node.id not in nodes_with_questions
-    ]
-    if missing_slugs:
-        raise ConflictError(
-            f"No questions yet for {', '.join(sorted(missing_slugs))}. Add your Claude API key "
-            "in Settings, or ask an assistant connected to Questline to write questions for them."
-        )
-
+    questions = await _ensure_questions([node for node in goal_nodes if node.id in node_ids])
     chosen = choose_questions(questions, node_ids, QUESTIONS_PER_NODE_TEST, random.Random())
-    for question in chosen:
-        await Question.update(question.id, {"times_used": question.times_used + 1})
-    knowledge_test = KnowledgeTest(
-        scope=KnowledgeTestScope.NODE,
-        root_node_id=root.id,
-        node_ids=node_ids,
-        question_ids=[question.id for question in chosen],
-        is_gate=is_gate,
-        created_at=datetime.now(UTC),
-    )
-    await KnowledgeTest.insert(knowledge_test)
+    knowledge_test = await _create_test(KnowledgeTestScope.NODE, root.id, node_ids, chosen, is_gate)
     if is_gate:
         await Node.update(root.id, {"test_id": knowledge_test.id, "test_passed_at": None})
+    return await _detail(knowledge_test)
+
+
+async def start_review_test() -> KnowledgeTestDetail:
+    due_nodes = [due.node for due in await list_due_reviews()][:REVIEW_TEST_MAX_NODES]
+    if not due_nodes:
+        raise ConflictError("No reviews are due")
+    node_ids = [node.id for node in due_nodes]
+    questions = await _ensure_questions(due_nodes)
+    count = REVIEW_QUESTIONS_PER_NODE * len(due_nodes)
+    chosen = choose_questions(questions, node_ids, count, random.Random())
+    knowledge_test = await _create_test(KnowledgeTestScope.REVIEW, None, node_ids, chosen, False)
     return await _detail(knowledge_test)
 
 
@@ -253,9 +284,15 @@ async def _save_attempt(attempt: Attempt, knowledge_test: KnowledgeTest) -> Atte
             }
         )
     await Attempt.replace(attempt)
+    if attempt.graded_at is None:
+        return attempt
 
+    questions = await Question.find({"_id": {"$in": knowledge_test.question_ids}})
+    await record_attempt_reviews(
+        attempt.results, {question.id: question.node_id for question in questions}
+    )
     # Passing the test a node requires lets it be finished, and completes a waiting rollup.
-    root = await Node.get(knowledge_test.root_node_id)
+    root = await Node.get(knowledge_test.root_node_id) if knowledge_test.root_node_id else None
     if attempt.passed and root is not None and root.test_id == knowledge_test.id:
         await Node.update(root.id, {"test_passed_at": attempt.graded_at})
         await recompute_statuses([root.id])

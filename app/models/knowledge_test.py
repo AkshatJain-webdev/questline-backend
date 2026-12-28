@@ -9,6 +9,8 @@ from app.models.common import PyObjectId
 class KnowledgeTestScope(StrEnum):
     # A node, or the leaf nodes under it when it has children.
     NODE = "node"
+    # Finished nodes that are due for review.
+    REVIEW = "review"
 
 
 # A set of questions on some nodes, answered in one or more attempts.
@@ -16,7 +18,8 @@ class KnowledgeTest(AppDBModel):
     COLLECTION: ClassVar[str] = "knowledge_tests"
 
     scope: KnowledgeTestScope
-    root_node_id: PyObjectId
+    # Empty for a review test.
+    root_node_id: PyObjectId | None
     # The nodes whose questions it draws on.
     node_ids: list[PyObjectId]
     question_ids: list[PyObjectId]

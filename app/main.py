@@ -13,6 +13,7 @@ from app.api import (
     nodes,
     picker,
     prerequisites,
+    reviews,
     user_settings,
     work_sessions,
 )
@@ -56,6 +57,7 @@ api_router.include_router(knowledge_tests.router)
 api_router.include_router(nodes.router)
 api_router.include_router(picker.router)
 api_router.include_router(prerequisites.router)
+api_router.include_router(reviews.router)
 api_router.include_router(user_settings.router)
 api_router.include_router(work_sessions.router)
 app.include_router(api_router)

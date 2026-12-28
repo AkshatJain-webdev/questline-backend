@@ -18,7 +18,7 @@ from app.models.prerequisite import Prerequisite
 from app.models.work_session import WorkSession
 from app.services.errors import InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
-from app.services.nodes import delete_tests_on_nodes
+from app.services.nodes import delete_learning_records
 from app.services.work_sessions import get_goal_activity
 
 
@@ -98,7 +98,7 @@ async def delete_goal(goal_id: ObjectId) -> None:
     dependent_ids = await Prerequisite.list_dependent_ids(node_ids)
     await Prerequisite.delete_involving_nodes(node_ids)
     await WorkSession.delete_many({"node_id": {"$in": node_ids}})
-    await delete_tests_on_nodes(node_ids)
+    await delete_learning_records(node_ids)
     await Node.delete_many({"goal_id": goal_id})
     await Goal.delete(goal_id)
     await recompute_statuses(dependent_ids)

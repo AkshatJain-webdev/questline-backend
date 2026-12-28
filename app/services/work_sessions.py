@@ -12,6 +12,7 @@ from app.models.work_session import WorkSession, WorkSessionOutcome
 from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
 from app.services.nodes import get_node
+from app.services.reviews import create_review_state
 
 
 class ActiveWorkSession(BaseModel):
@@ -80,6 +81,7 @@ async def _finish_node(
             }
         )
         await Node.replace(finished)
+        await create_review_state(node.id)
         await recompute_statuses(await Prerequisite.list_dependent_ids([node.id]))
         return
 

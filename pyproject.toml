@@ -16,6 +16,7 @@ dependencies = [
     "pydantic-settings==2.16.2",
     "mcp==2.4.1",
     "anthropic==2.25.0",
+    "fsrs==6.3.5",
 ]
 
 [build-system]
