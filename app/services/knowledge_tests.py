@@ -22,6 +22,7 @@ from app.models.node import Node, NodeStatus
 from app.models.question import Question, QuestionAuthor, QuestionContent, QuestionType
 from app.models.user_settings import UserSettings
 from app.services.errors import AppError, ConflictError, InvalidError, NotFoundError
+from app.services.lifecycle import recompute_statuses
 from app.services.nodes import get_node
 from app.services.user_settings import get_user_settings
 
@@ -135,8 +136,12 @@ async def _detail(knowledge_test: KnowledgeTest) -> KnowledgeTestDetail:
     )
 
 
-async def start_node_test(node_id: ObjectId) -> KnowledgeTestDetail:
+async def start_node_test(node_id: ObjectId, is_gate: bool) -> KnowledgeTestDetail:
     root = await get_node(node_id)
+    if is_gate and root.test_id is not None:
+        raise ConflictError("This node already requires a test")
+    if is_gate and root.status in (NodeStatus.DONE, NodeStatus.ARCHIVED):
+        raise ConflictError(f"A {root.status} node can't start requiring a test")
     goal_nodes = await Node.find({"goal_id": root.goal_id, "status": {"$ne": NodeStatus.ARCHIVED}})
     node_ids = covered_node_ids(root, goal_nodes)
     questions = await Question.find({"node_id": {"$in": node_ids}})
@@ -179,9 +184,13 @@ async def start_node_test(node_id: ObjectId) -> KnowledgeTestDetail:
         root_node_id=root.id,
         node_ids=node_ids,
         question_ids=[question.id for question in chosen],
+        is_gate=is_gate,
         created_at=datetime.now(UTC),
     )
-    return await _detail(await KnowledgeTest.insert(knowledge_test))
+    await KnowledgeTest.insert(knowledge_test)
+    if is_gate:
+        await Node.update(root.id, {"test_id": knowledge_test.id, "test_passed_at": None})
+    return await _detail(knowledge_test)
 
 
 async def get_knowledge_test(knowledge_test_id: ObjectId) -> KnowledgeTestDetail:
@@ -233,13 +242,23 @@ async def _attempt_detail(attempt: Attempt) -> AttemptDetail:
 
 
 # Scores the attempt once every answer has a grade; until then it stays ungraded.
-async def _save_attempt(attempt: Attempt, pass_mark: int) -> Attempt:
+async def _save_attempt(attempt: Attempt, knowledge_test: KnowledgeTest) -> Attempt:
     if all(result.score is not None for result in attempt.results):
         score = attempt_score(attempt.results)
         attempt = attempt.model_copy(
-            update={"score": score, "passed": score >= pass_mark, "graded_at": datetime.now(UTC)}
+            update={
+                "score": score,
+                "passed": score >= knowledge_test.pass_mark,
+                "graded_at": datetime.now(UTC),
+            }
         )
     await Attempt.replace(attempt)
+
+    # Passing the test a node requires lets it be finished, and completes a waiting rollup.
+    root = await Node.get(knowledge_test.root_node_id)
+    if attempt.passed and root is not None and root.test_id == knowledge_test.id:
+        await Node.update(root.id, {"test_passed_at": attempt.graded_at})
+        await recompute_statuses([root.id])
     return attempt
 
 
@@ -328,7 +347,7 @@ async def submit_attempt(knowledge_test_id: ObjectId, answers: dict[str, str]) -
             attempt = attempt.model_copy(update={"results": _with_grades(results, grades)})
         except AppError as error:
             attempt = attempt.model_copy(update={"grading_error": str(error)})
-    return await _attempt_detail(await _save_attempt(attempt, knowledge_test.pass_mark))
+    return await _attempt_detail(await _save_attempt(attempt, knowledge_test))
 
 
 async def get_attempt(attempt_id: ObjectId) -> AttemptDetail:
@@ -379,6 +398,6 @@ async def grade_answers(attempt_id: ObjectId, grades: list[AnswerGrade]) -> Atte
         attempt.model_copy(
             update={"results": _with_grades(attempt.results, grades), "grading_error": None}
         ),
-        knowledge_test.pass_mark,
+        knowledge_test,
     )
     return await _attempt_detail(graded)

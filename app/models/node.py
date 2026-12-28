@@ -46,6 +46,8 @@ class Node(AppDBModel):
     score: int = 1
     # If set, this node can only reach done once that test is passed.
     test_id: PyObjectId | None = None
+    # When an attempt on test_id passed; empty until then.
+    test_passed_at: datetime | None = None
     # Unlocks once the done prerequisites' scores add up to this; None = all of them.
     required_open_score: int | None = None
     est_minutes: int

@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from bson import ObjectId
 from pydantic import BaseModel
 
+from app.algorithms.lifecycle import needs_test_pass
 from app.algorithms.picker import NEGLECT_WINDOW_DAYS, days_idle, minutes_logged
 from app.models.node import Focus, Node, NodeStatus, TimeDriftReason
 from app.models.prerequisite import Prerequisite
@@ -48,6 +49,11 @@ async def _get_open_node(node_id: ObjectId) -> Node:
     if node.status != NodeStatus.OPEN:
         raise ConflictError(f"Only an open node can be worked on; this one is {node.status}")
     return node
+
+
+def _check_test_passed(node: Node, outcome: WorkSessionOutcome) -> None:
+    if outcome == WorkSessionOutcome.DONE and needs_test_pass(node):
+        raise ConflictError("Pass this node's test before marking it done")
 
 
 def _check_time_drift_reason(
@@ -124,6 +130,8 @@ async def end_work_session(
         raise NotFoundError(f"Work session {work_session_id} not found")
     if work_session.logged_at is not None:
         raise ConflictError("This work session has already ended")
+    node = await get_node(work_session.node_id)
+    _check_test_passed(node, outcome)
     _check_time_drift_reason(outcome, time_drift_reason)
 
     ended_at = datetime.now(UTC)
@@ -142,7 +150,7 @@ async def end_work_session(
         }
     )
     await WorkSession.replace(ended)
-    await _finish_node(await get_node(work_session.node_id), minutes, outcome, time_drift_reason)
+    await _finish_node(node, minutes, outcome, time_drift_reason)
     return ended
 
 
@@ -154,6 +162,7 @@ async def log_work_session(
     time_drift_reason: TimeDriftReason | None,
 ) -> WorkSession:
     node = await _get_open_node(node_id)
+    _check_test_passed(node, outcome)
     _check_time_drift_reason(outcome, time_drift_reason)
 
     work_session = WorkSession(

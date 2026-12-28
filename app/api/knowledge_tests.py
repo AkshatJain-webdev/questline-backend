@@ -10,6 +10,8 @@ router = APIRouter(prefix="/knowledge-tests", tags=["knowledge-tests"])
 
 class KnowledgeTestCreate(BaseModel):
     node_id: PyObjectId
+    # Makes this the test the node needs to pass before it's done.
+    is_gate: bool = False
 
 
 class AttemptCreate(BaseModel):
@@ -19,7 +21,7 @@ class AttemptCreate(BaseModel):
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def start_node_test(body: KnowledgeTestCreate) -> KnowledgeTestDetail:
-    return await knowledge_tests.start_node_test(body.node_id)
+    return await knowledge_tests.start_node_test(body.node_id, body.is_gate)
 
 
 @router.get("/{knowledge_test_id}")

@@ -22,4 +22,6 @@ class KnowledgeTest(AppDBModel):
     question_ids: list[PyObjectId]
     # Score out of 100 an attempt needs to pass.
     pass_mark: int = 70
+    # The test the root node requires before it can be done; retakes are new attempts on it.
+    is_gate: bool = False
     created_at: datetime
