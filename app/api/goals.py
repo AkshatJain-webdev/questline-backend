@@ -5,7 +5,7 @@ from app.models.changeset import ChangesetCreate
 from app.models.common import MongoDate, PyObjectId
 from app.models.goal import Goal
 from app.services import goals
-from app.services.goals import GoalTree
+from app.services.goals import GoalOverview, GoalTree
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -30,6 +30,11 @@ class GoalUpdate(BaseModel):
 @router.get("")
 async def list_goals() -> list[Goal]:
     return await goals.list_goals()
+
+
+@router.get("/overview")
+async def get_overview() -> list[GoalOverview]:
+    return await goals.get_overview()
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
