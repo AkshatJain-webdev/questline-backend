@@ -13,8 +13,10 @@ from app.algorithms.forecast import (
     simulate_days_to_finish,
     unfinished_boss_nodes,
 )
+from app.algorithms.interview_matching import next_interview_for
 from app.models.common import PyObjectId
 from app.models.goal import Goal
+from app.models.interview import Interview
 from app.models.node import Node, NodeStatus
 from app.models.prerequisite import Prerequisite
 from app.models.work_session import WorkSession
@@ -26,7 +28,10 @@ class GoalForecast(BaseModel):
     # Dates by which half and 80% of the simulations finish; empty when more than two years away.
     median_date: date | None
     date_80_percent: date | None
+    # The goal's own target, or else the next interview that needs one of its nodes.
     target_date: date | None
+    # Set when target_date is an interview.
+    interview_company: str | None
     # Share of simulations that finish by the target date; empty without one.
     probability_by_target: float | None
     # False while there's under a week of history, so the pace is assumed.
@@ -41,6 +46,7 @@ async def get_forecasts(utc_offset_minutes: int) -> list[GoalForecast]:
     nodes = await Node.find()
     prerequisites = await Prerequisite.find()
     work_sessions = await WorkSession.find({"logged_at": {"$ne": None}})
+    interviews = await Interview.find()
     finished_nodes = [node for node in nodes if node.status == NodeStatus.DONE]
 
     # Prerequisites can cross goals, so any unfinished node may be on the way.
@@ -54,7 +60,8 @@ async def get_forecasts(utc_offset_minutes: int) -> list[GoalForecast]:
 
     forecasts = []
     for goal in goals:
-        boss_nodes = unfinished_boss_nodes([node for node in nodes if node.goal_id == goal.id])
+        goal_nodes = [node for node in nodes if node.goal_id == goal.id]
+        boss_nodes = unfinished_boss_nodes(goal_nodes)
         if not boss_nodes:
             continue
         remaining = minutes_to_finish(
@@ -68,6 +75,10 @@ async def get_forecasts(utc_offset_minutes: int) -> list[GoalForecast]:
             now,
             utc_offset_minutes,
         )
+        interview = None
+        if goal.target_date is None:
+            interview = next_interview_for(goal_nodes, interviews, today)
+        target_date = interview.round_date if interview else goal.target_date
         # Seeded by the goal, so the dates don't move each time the page loads.
         rng = random.Random(str(goal.id))
         days_to_finish = simulate_days_to_finish(remaining, daily_history, rng)
@@ -81,11 +92,12 @@ async def get_forecasts(utc_offset_minutes: int) -> list[GoalForecast]:
                 date_80_percent=(
                     None if days_80_percent is None else today + timedelta(days=days_80_percent)
                 ),
-                target_date=goal.target_date,
+                target_date=target_date,
+                interview_company=interview.company if interview else None,
                 probability_by_target=(
                     None
-                    if goal.target_date is None
-                    else probability_within(days_to_finish, (goal.target_date - today).days)
+                    if target_date is None
+                    else probability_within(days_to_finish, (target_date - today).days)
                 ),
                 uses_own_pace=len(daily_history) >= MIN_HISTORY_DAYS,
             )

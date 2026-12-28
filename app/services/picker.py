@@ -8,6 +8,7 @@ from app.algorithms.bandit import bandit_sample, with_decay
 from app.algorithms.best_hours import WINDOW, best_hours_factor, completion_rates
 from app.algorithms.calibration import calibrated_minutes, calibration_multiplier
 from app.algorithms.hour_buckets import hour_bucket
+from app.algorithms.interview_matching import interview_boosts
 from app.algorithms.picker import (
     card_reasons,
     choose_cards,
@@ -18,12 +19,14 @@ from app.algorithms.picker import (
 from app.algorithms.unlock import remaining_gaps_if_done, unlock_value
 from app.models.common import PyObjectId
 from app.models.goal import Goal
+from app.models.interview import Interview
 from app.models.node import Focus, Node, NodeStatus
 from app.models.prerequisite import Prerequisite
 from app.models.suggestion import Suggestion
 from app.models.work_session import WorkSession
 from app.services.bandit import get_arm, record_best_pick_skipped
 from app.services.errors import NotFoundError
+from app.services.interviews import local_today
 from app.services.work_sessions import get_goal_activity
 
 
@@ -34,6 +37,8 @@ class ScoreBreakdown(BaseModel):
     bandit_sample: float
     # 0.8 to 1.2: how often nodes of this focus get finished at this time of day; 1.0 is neutral.
     best_hours_factor: float
+    # 0 to 1: how much an upcoming interview needs this node; 0 without one.
+    interview_boost: float
     goal_days_idle: int
     goal_minutes_last_week: int
     nodes_brought_closer: int
@@ -114,6 +119,14 @@ async def pick(
     best_hours_by_node_id = {
         node.id: best_hours_factor(rates, node.focus, current_hour_bucket) for node in candidates
     }
+    boosts_by_node_id = interview_boosts(await Interview.find(), local_today(utc_offset_minutes))
+    boost_by_node_id = {
+        node.id: boosts_by_node_id[node.id][0] if node.id in boosts_by_node_id else 0.0
+        for node in candidates
+    }
+    company_by_node_id = {
+        node_id: interview.company for node_id, (_, interview) in boosts_by_node_id.items()
+    }
     sample_by_node_id = {}
     for node in candidates:
         arm = with_decay(await get_arm(node.goal_id, node.focus, current_hour_bucket), now)
@@ -122,6 +135,7 @@ async def pick(
         node.id: picker_score(
             sample_by_node_id[node.id],
             neglect_by_goal_id[node.goal_id],
+            boost_by_node_id[node.id],
             unlock_value(gaps_by_candidate_id[node.id]),
             best_hours_by_node_id[node.id],
         )
@@ -151,11 +165,13 @@ async def pick(
                 card.goal_id in worked_goal_ids,
                 activity_by_goal_id[card.goal_id].days_idle,
                 len(gaps_by_candidate_id[card.id]),
+                company_by_node_id.get(card.id),
             ),
             score_breakdown=ScoreBreakdown(
                 score=score_by_node_id[card.id],
                 bandit_sample=sample_by_node_id[card.id],
                 best_hours_factor=best_hours_by_node_id[card.id],
+                interview_boost=boost_by_node_id[card.id],
                 goal_days_idle=activity_by_goal_id[card.goal_id].days_idle,
                 goal_minutes_last_week=activity_by_goal_id[card.goal_id].minutes_last_week,
                 nodes_brought_closer=len(gaps_by_candidate_id[card.id]),

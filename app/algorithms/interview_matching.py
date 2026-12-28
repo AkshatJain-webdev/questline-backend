@@ -101,3 +101,17 @@ def interview_boosts(
             if boost > 0 and (match.node_id not in boosts or boost > boosts[match.node_id][0]):
                 boosts[match.node_id] = (boost, interview)
     return boosts
+
+
+# The soonest upcoming interview that any of these nodes helps prepare for.
+def next_interview_for(
+    goal_nodes: list[Node], interviews: list[Interview], today: date
+) -> Interview | None:
+    node_ids = {node.id for node in goal_nodes}
+    relevant = [
+        interview
+        for interview in interviews
+        if is_upcoming(interview, today)
+        and any(match.node_id in node_ids for match in interview.matches)
+    ]
+    return min(relevant, key=lambda interview: interview.round_date, default=None)

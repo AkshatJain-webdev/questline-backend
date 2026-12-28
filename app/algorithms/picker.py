@@ -58,11 +58,21 @@ def neglect_multiplier(goal: Goal, goal_days_idle: int, goal_minutes_last_week: 
     return 1 + 0.12 * goal_days_idle + 0.5 * week_deficit
 
 
-# Interview boost (M9) and review urgency are left out at their neutral values.
+# Review urgency is left out at its neutral value.
 def picker_score(
-    bandit_sample: float, neglect: float, unlock_value: float, best_hours_factor: float
+    bandit_sample: float,
+    neglect: float,
+    interview_boost: float,
+    unlock_value: float,
+    best_hours_factor: float,
 ) -> float:
-    return bandit_sample * neglect * (1 + 0.15 * math.log1p(unlock_value)) * best_hours_factor
+    return (
+        bandit_sample
+        * neglect
+        * (1 + interview_boost)
+        * (1 + 0.15 * math.log1p(unlock_value))
+        * best_hours_factor
+    )
 
 
 def is_quick_option(node: Node, calibrated_minutes: int) -> bool:
@@ -103,9 +113,14 @@ def choose_cards(
 
 
 def card_reasons(
-    goal_has_work_sessions: bool, goal_days_idle: int, nodes_brought_closer: int
+    goal_has_work_sessions: bool,
+    goal_days_idle: int,
+    nodes_brought_closer: int,
+    boosted_for_company: str | None,
 ) -> list[str]:
     reasons = []
+    if boosted_for_company is not None:
+        reasons.append(f"boosted for {boosted_for_company}")
     if not goal_has_work_sessions:
         reasons.append("not started yet")
     elif goal_days_idle >= NEGLECTED_REASON_MIN_DAYS:
