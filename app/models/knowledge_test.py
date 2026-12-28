@@ -20,4 +20,6 @@ class KnowledgeTest(AppDBModel):
     # The nodes whose questions it draws on.
     node_ids: list[PyObjectId]
     question_ids: list[PyObjectId]
+    # Score out of 100 an attempt needs to pass.
+    pass_mark: int = 70
     created_at: datetime

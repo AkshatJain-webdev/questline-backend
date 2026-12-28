@@ -15,6 +15,7 @@ from app.models.question import QuestionAuthor, QuestionContent
 from app.services import changesets, goals, knowledge_tests, nodes, picker, prerequisites
 from app.services.errors import AppError
 from app.services.goals import GoalOverview
+from app.services.knowledge_tests import AnswerGrade, UngradedAttempt
 
 INSTRUCTIONS = """Questline is the user's personal goal tracker. Each goal is a roadmap of nodes.
 
@@ -96,6 +97,13 @@ class SuggestNextResult(BaseModel):
 class AddQuestionsResult(BaseModel):
     node_slug: str
     added: int
+
+
+class GradeAnswersResult(BaseModel):
+    attempt_id: PyObjectId
+    # Set once every answer in the attempt has a grade.
+    score: int | None
+    passed: bool | None
 
 
 class ProposeChangesResult(BaseModel):
@@ -266,3 +274,26 @@ async def add_questions(
         raise ToolError("Give node_id or slug")
     added = await knowledge_tests.add_questions(node.id, questions, QuestionAuthor.AGENT)
     return AddQuestionsResult(node_slug=node.slug, added=len(added))
+
+
+@tool
+async def list_ungraded_answers() -> list[UngradedAttempt]:
+    """Explain answers from the user's tests that are waiting for a grade, oldest attempt first.
+
+    Grade each against its rubric with grade_answers.
+    """
+    return await knowledge_tests.list_ungraded_attempts()
+
+
+@tool
+async def grade_answers(attempt_id: PyObjectId, grades: list[AnswerGrade]) -> GradeAnswersResult:
+    """Grade explain answers from list_ungraded_answers.
+
+    score runs from 0 to 1: the share of the rubric's points the answer covers correctly. feedback
+    is one or two sentences for the user, naming what was missing or wrong. The attempt's score is
+    worked out once all its answers have a grade.
+    """
+    detail = await knowledge_tests.grade_answers(attempt_id, grades)
+    return GradeAnswersResult(
+        attempt_id=detail.attempt.id, score=detail.attempt.score, passed=detail.attempt.passed
+    )

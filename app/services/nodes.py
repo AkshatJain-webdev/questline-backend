@@ -5,9 +5,12 @@ from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
 from app.algorithms.picker import FOCUS_LEVELS
+from app.models.attempt import Attempt
 from app.models.goal import Goal
+from app.models.knowledge_test import KnowledgeTest
 from app.models.node import Focus, Node, NodeStatus
 from app.models.prerequisite import Prerequisite
+from app.models.question import Question
 from app.models.work_session import WorkSession
 from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
@@ -135,6 +138,14 @@ async def archive_node(node_id: ObjectId) -> Node:
     return await get_node(node_id)
 
 
+# Deleting removes a node's questions and every test that drew on it; archiving keeps them.
+async def delete_tests_on_nodes(node_ids: list[ObjectId]) -> None:
+    knowledge_test_ids = await KnowledgeTest.distinct("_id", {"node_ids": {"$in": node_ids}})
+    await Attempt.delete_many({"knowledge_test_id": {"$in": knowledge_test_ids}})
+    await KnowledgeTest.delete_many({"_id": {"$in": knowledge_test_ids}})
+    await Question.delete_many({"node_id": {"$in": node_ids}})
+
+
 async def delete_node(node_id: ObjectId) -> None:
     await get_node(node_id)
     if await Node.find_one({"parent_id": node_id}) is not None:
@@ -142,5 +153,6 @@ async def delete_node(node_id: ObjectId) -> None:
     dependent_ids = await Prerequisite.list_dependent_ids([node_id])
     await Prerequisite.delete_involving_nodes([node_id])
     await WorkSession.delete_many({"node_id": node_id})
+    await delete_tests_on_nodes([node_id])
     await Node.delete(node_id)
     await recompute_statuses(dependent_ids)

@@ -2,18 +2,20 @@ import random
 from datetime import UTC, datetime
 
 from bson import ObjectId
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.algorithms.grading import attempt_score, grade_in_code, weakest_node_ids
 from app.algorithms.knowledge_tests import (
     QUESTIONS_PER_NODE_TEST,
     choose_questions,
     covered_node_ids,
 )
+from app.models.attempt import Attempt, QuestionResult
 from app.models.common import PyObjectId
 from app.models.knowledge_test import KnowledgeTest, KnowledgeTestScope
 from app.models.node import Node, NodeStatus
 from app.models.question import Question, QuestionAuthor, QuestionContent, QuestionType
-from app.services.errors import ConflictError, NotFoundError
+from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.nodes import get_node
 
 
@@ -30,6 +32,47 @@ class TestQuestion(BaseModel):
 class KnowledgeTestDetail(BaseModel):
     knowledge_test: KnowledgeTest
     questions: list[TestQuestion]
+
+
+# A graded question with everything needed to learn from it.
+class QuestionReview(BaseModel):
+    question: Question
+    node_title: str
+    result: QuestionResult
+
+
+class WeakNode(BaseModel):
+    id: PyObjectId
+    slug: str
+    title: str
+
+
+class AttemptDetail(BaseModel):
+    attempt: Attempt
+    knowledge_test: KnowledgeTest
+    questions: list[QuestionReview]
+    # Empty until every answer has a grade.
+    weakest_nodes: list[WeakNode]
+
+
+# An explain answer waiting for the user's assistant to grade it.
+class UngradedAnswer(BaseModel):
+    question_id: PyObjectId
+    node_slug: str
+    prompt: str
+    rubric: str
+    answer: str
+
+
+class UngradedAttempt(BaseModel):
+    attempt_id: PyObjectId
+    answers: list[UngradedAnswer]
+
+
+class AnswerGrade(BaseModel):
+    question_id: PyObjectId
+    score: float = Field(ge=0, le=1)
+    feedback: str
 
 
 async def add_questions(
@@ -94,3 +137,147 @@ async def get_knowledge_test(knowledge_test_id: ObjectId) -> KnowledgeTestDetail
     if knowledge_test is None:
         raise NotFoundError(f"Test {knowledge_test_id} not found")
     return await _detail(knowledge_test)
+
+
+async def _get_attempt(attempt_id: ObjectId) -> Attempt:
+    attempt = await Attempt.get(attempt_id)
+    if attempt is None:
+        raise NotFoundError(f"Attempt {attempt_id} not found")
+    return attempt
+
+
+async def _attempt_detail(attempt: Attempt) -> AttemptDetail:
+    knowledge_test = await KnowledgeTest.get(attempt.knowledge_test_id)
+    assert knowledge_test is not None
+    questions_by_id = {
+        question.id: question
+        for question in await Question.find({"_id": {"$in": knowledge_test.question_ids}})
+    }
+    nodes_by_id = {
+        node.id: node for node in await Node.find({"_id": {"$in": knowledge_test.node_ids}})
+    }
+    weakest_nodes = []
+    if attempt.graded_at is not None:
+        node_id_by_question_id = {
+            question.id: question.node_id for question in questions_by_id.values()
+        }
+        weakest_nodes = [
+            WeakNode(id=node_id, slug=nodes_by_id[node_id].slug, title=nodes_by_id[node_id].title)
+            for node_id in weakest_node_ids(attempt.results, node_id_by_question_id)
+        ]
+    return AttemptDetail(
+        attempt=attempt,
+        knowledge_test=knowledge_test,
+        questions=[
+            QuestionReview(
+                question=questions_by_id[result.question_id],
+                node_title=nodes_by_id[questions_by_id[result.question_id].node_id].title,
+                result=result,
+            )
+            for result in attempt.results
+        ],
+        weakest_nodes=weakest_nodes,
+    )
+
+
+# Scores the attempt once every answer has a grade; until then it stays ungraded.
+async def _save_attempt(attempt: Attempt, pass_mark: int) -> Attempt:
+    if all(result.score is not None for result in attempt.results):
+        score = attempt_score(attempt.results)
+        attempt = attempt.model_copy(
+            update={"score": score, "passed": score >= pass_mark, "graded_at": datetime.now(UTC)}
+        )
+    await Attempt.replace(attempt)
+    return attempt
+
+
+async def submit_attempt(knowledge_test_id: ObjectId, answers: dict[str, str]) -> AttemptDetail:
+    knowledge_test = (await get_knowledge_test(knowledge_test_id)).knowledge_test
+    question_ids = {str(question_id) for question_id in knowledge_test.question_ids}
+    unknown = set(answers) - question_ids
+    if unknown:
+        raise InvalidError(
+            f"Answers given for questions not in this test: {', '.join(sorted(unknown))}"
+        )
+
+    questions_by_id = {
+        question.id: question
+        for question in await Question.find({"_id": {"$in": knowledge_test.question_ids}})
+    }
+    results = []
+    for question_id in knowledge_test.question_ids:
+        answer = answers.get(str(question_id), "")
+        results.append(
+            QuestionResult(
+                question_id=question_id,
+                answer=answer,
+                score=grade_in_code(questions_by_id[question_id], answer),
+            )
+        )
+    attempt = Attempt(
+        knowledge_test_id=knowledge_test.id, results=results, submitted_at=datetime.now(UTC)
+    )
+    await Attempt.insert(attempt)
+    return await _attempt_detail(await _save_attempt(attempt, knowledge_test.pass_mark))
+
+
+async def get_attempt(attempt_id: ObjectId) -> AttemptDetail:
+    return await _attempt_detail(await _get_attempt(attempt_id))
+
+
+async def list_ungraded_attempts() -> list[UngradedAttempt]:
+    attempts = await Attempt.find({"graded_at": None}, sort=[("submitted_at", 1)])
+    question_ids = [result.question_id for attempt in attempts for result in attempt.results]
+    questions_by_id = {
+        question.id: question for question in await Question.find({"_id": {"$in": question_ids}})
+    }
+    node_ids = list({question.node_id for question in questions_by_id.values()})
+    slugs_by_node_id = {node.id: node.slug for node in await Node.find({"_id": {"$in": node_ids}})}
+    ungraded = []
+    for attempt in attempts:
+        answers = []
+        for result in attempt.results:
+            if result.score is not None:
+                continue
+            question = questions_by_id[result.question_id]
+            answers.append(
+                UngradedAnswer(
+                    question_id=question.id,
+                    node_slug=slugs_by_node_id[question.node_id],
+                    prompt=question.prompt,
+                    rubric=question.rubric or "",
+                    answer=result.answer,
+                )
+            )
+        ungraded.append(UngradedAttempt(attempt_id=attempt.id, answers=answers))
+    return ungraded
+
+
+async def grade_answers(attempt_id: ObjectId, grades: list[AnswerGrade]) -> AttemptDetail:
+    attempt = await _get_attempt(attempt_id)
+    if attempt.graded_at is not None:
+        raise ConflictError("This attempt is already graded")
+    grades_by_question_id = {grade.question_id: grade for grade in grades}
+    waiting_ids = {result.question_id for result in attempt.results if result.score is None}
+    not_waiting = set(grades_by_question_id) - waiting_ids
+    if not_waiting:
+        raise InvalidError(
+            f"These questions aren't waiting for a grade: {', '.join(sorted(map(str, not_waiting)))}"
+        )
+
+    results = [
+        result.model_copy(
+            update={
+                "score": grades_by_question_id[result.question_id].score,
+                "feedback": grades_by_question_id[result.question_id].feedback,
+            }
+        )
+        if result.question_id in grades_by_question_id
+        else result
+        for result in attempt.results
+    ]
+    knowledge_test = (await get_knowledge_test(attempt.knowledge_test_id)).knowledge_test
+    graded = await _save_attempt(
+        attempt.model_copy(update={"results": results}), knowledge_test.pass_mark
+    )
+    return await _attempt_detail(graded)

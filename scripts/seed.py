@@ -3,9 +3,12 @@ import json
 from pathlib import Path
 
 from app.db import client, create_indexes
+from app.models.attempt import Attempt
 from app.models.goal import Goal
+from app.models.knowledge_test import KnowledgeTest
 from app.models.node import Node
 from app.models.prerequisite import Prerequisite
+from app.models.question import Question
 from app.models.work_session import WorkSession
 from app.services.goals import create_goal
 from app.services.nodes import create_node
@@ -18,6 +21,9 @@ async def main() -> None:
     try:
         await create_indexes()
         # Wipes the old data first, so the script can be rerun.
+        await Attempt.delete_many({})
+        await KnowledgeTest.delete_many({})
+        await Question.delete_many({})
         await WorkSession.delete_many({})
         await Prerequisite.delete_many({})
         await Node.delete_many({})

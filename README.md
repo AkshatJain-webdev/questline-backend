@@ -40,7 +40,7 @@ Docker Compose already starts Mongo as a replica set. For a locally installed Mo
 
 ## Seed the database
 
-Load the starter roadmap. **This deletes all existing goals, nodes, prerequisites and work sessions first:**
+Load the starter roadmap. **This deletes all existing goals, nodes, prerequisites, work sessions, questions and tests first:**
 
 ```bash
 python -m scripts.seed
