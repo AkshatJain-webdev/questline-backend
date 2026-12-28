@@ -11,7 +11,8 @@ from app.models.common import PyObjectId
 from app.models.goal import Goal
 from app.models.node import Focus, Node, NodeStatus
 from app.models.prerequisite import Prerequisite
-from app.services import changesets, goals, nodes, picker, prerequisites
+from app.models.question import QuestionAuthor, QuestionContent
+from app.services import changesets, goals, knowledge_tests, nodes, picker, prerequisites
 from app.services.errors import AppError
 from app.services.goals import GoalOverview
 
@@ -90,6 +91,11 @@ class SuggestNextResult(BaseModel):
     # Nodes that fit the focus and minutes, before the cards were chosen.
     candidate_count: int
     cards: list[SuggestionCard]
+
+
+class AddQuestionsResult(BaseModel):
+    node_slug: str
+    added: int
 
 
 class ProposeChangesResult(BaseModel):
@@ -233,3 +239,30 @@ async def propose_changes(
         status=changeset.status,
         ops=[op.label() for op in changeset.ops],
     )
+
+
+@tool
+async def add_questions(
+    questions: Annotated[list[QuestionContent], Field(min_length=1)],
+    node_id: PyObjectId | None = None,
+    slug: str | None = None,
+) -> AddQuestionsResult:
+    """Add questions to a node's question bank, found by id or slug, so the user can take tests.
+
+    Read the node with get_node first and test its done_criteria and description. Write 8 to 12
+    questions: about half mcq, 30% short, 20% explain, with difficulty 1 (recall) to 3 (applying
+    it to a new case). Each type needs its own answer fields:
+    - mcq: 4 choices and correct_choice, the index of the right one.
+    - short: accepted_answers, each a word, number or short phrase. Answers are graded by exact
+      match after lowercasing and removing punctuation, so list every reasonable spelling.
+    - explain: a rubric naming the points a full answer covers.
+    A test on a parent node draws on its leaf nodes, so add questions to the leaves.
+    """
+    if node_id is not None:
+        node = await nodes.get_node(node_id)
+    elif slug is not None:
+        node = await nodes.get_node_by_slug(slug)
+    else:
+        raise ToolError("Give node_id or slug")
+    added = await knowledge_tests.add_questions(node.id, questions, QuestionAuthor.AGENT)
+    return AddQuestionsResult(node_slug=node.slug, added=len(added))
