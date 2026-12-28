@@ -1,6 +1,7 @@
 import functools
 import random
 from collections.abc import Awaitable, Callable
+from datetime import date
 from typing import Annotated
 
 from mcp.server import MCPServer
@@ -10,12 +11,22 @@ from pydantic import BaseModel, Field
 from app.models.changeset import ChangesetSource, ChangesetStatus, Operation
 from app.models.common import PyObjectId
 from app.models.goal import Goal
+from app.models.interview import MatchSource
 from app.models.node import Focus, Node, NodeStatus
 from app.models.prerequisite import Prerequisite
 from app.models.question import QuestionAuthor, QuestionContent
-from app.services import changesets, goals, knowledge_tests, nodes, picker, prerequisites
+from app.services import (
+    changesets,
+    goals,
+    interviews,
+    knowledge_tests,
+    nodes,
+    picker,
+    prerequisites,
+)
 from app.services.errors import AppError
 from app.services.goals import GoalOverview
+from app.services.interviews import AssistantMatch, InterviewDetail
 from app.services.knowledge_tests import AnswerGrade, UngradedAttempt
 
 INSTRUCTIONS = """Questline is the user's personal goal tracker. Each goal is a roadmap of nodes.
@@ -33,7 +44,11 @@ for.
 - Statuses (locked, open, in_progress, done, archived) are set by the server.
 - Slugs are unique across all goals: lowercase words joined by hyphens, e.g. "rust-ownership-01".
 - Reading is direct, but every change to goals and nodes goes through propose_changes. It creates \
-a pending changeset that the user reviews and accepts in the app; nothing changes until then."""
+a pending changeset that the user reviews and accepts in the app; nothing changes until then.
+- Interviews push the nodes they need up the user's suggestions as the date nears. The app only \
+matches a job description by tags and titles, so after add_interview, or when list_interviews \
+shows matched_by "heuristic", read get_interview and match by meaning with \
+set_interview_matches."""
 
 questline_mcp = MCPServer("Questline", instructions=INSTRUCTIONS)
 
@@ -108,6 +123,56 @@ class GradeAnswersResult(BaseModel):
     # Set once every answer in the attempt has a grade.
     score: int | None
     passed: bool | None
+
+
+class MatchedNodeSummary(BaseModel):
+    slug: str
+    title: str
+    goal_title: str
+    match: float
+    reason: str
+
+
+class InterviewSummary(BaseModel):
+    interview_id: PyObjectId
+    company: str
+    round_date: date
+    # heuristic means nobody has matched it by meaning yet.
+    matched_by: MatchSource
+    matches: list[MatchedNodeSummary]
+
+
+def summarize_interview(detail: InterviewDetail) -> InterviewSummary:
+    return InterviewSummary(
+        interview_id=detail.interview.id,
+        company=detail.interview.company,
+        round_date=detail.interview.round_date,
+        matched_by=detail.interview.matched_by,
+        matches=[
+            MatchedNodeSummary(
+                slug=matched.node.slug,
+                title=matched.node.title,
+                goal_title=matched.goal.title,
+                match=matched.match,
+                reason=matched.reason,
+            )
+            for matched in detail.matched_nodes
+        ],
+    )
+
+
+# Enough about a node to judge whether an interview needs it.
+class CandidateNode(BaseModel):
+    slug: str
+    title: str
+    done_criteria: str
+    tags: list[str]
+
+
+class InterviewWithCandidates(BaseModel):
+    interview: InterviewSummary
+    jd_text: str
+    candidate_nodes: list[CandidateNode]
 
 
 class ProposeChangesResult(BaseModel):
@@ -326,3 +391,75 @@ async def list_nodes_to_split() -> list[NodeSummary]:
     optional become its prerequisites, so it completes when they're done.
     """
     return [summarize(node) for node in await nodes.list_nodes_to_split()]
+
+
+@tool
+async def add_interview(company: str, round_date: date, jd_text: str) -> InterviewSummary:
+    """Add an interview the user has coming up, with its full job description.
+
+    The app matches nodes by tags and titles right away. Follow up with get_interview and
+    set_interview_matches to match by meaning.
+    """
+    interview = await interviews.create_interview(company, round_date, jd_text)
+    return summarize_interview(await interviews.get_interview_detail(interview.id))
+
+
+@tool
+async def list_interviews(utc_offset_minutes: int = 0) -> list[InterviewSummary]:
+    """The user's interviews, upcoming ones first and soonest at the top, then past ones.
+
+    matched_by is "heuristic" until an assistant matches the interview by meaning.
+    """
+    return [
+        summarize_interview(await interviews.get_interview_detail(interview.id))
+        for interview in await interviews.list_interviews(utc_offset_minutes)
+    ]
+
+
+@tool
+async def get_interview(interview_id: PyObjectId) -> InterviewWithCandidates:
+    """One interview's job description, its current matches and every node it could match.
+
+    Judge which candidate_nodes prepare the user for this role, then call set_interview_matches.
+    """
+    detail = await interviews.get_interview_detail(interview_id)
+    return InterviewWithCandidates(
+        interview=summarize_interview(detail),
+        jd_text=detail.interview.jd_text,
+        candidate_nodes=[
+            CandidateNode.model_validate(node.model_dump())
+            for node in await interviews.list_matchable_nodes()
+        ],
+    )
+
+
+@tool
+async def set_interview_matches(
+    interview_id: PyObjectId, matches: list[AssistantMatch]
+) -> InterviewSummary:
+    """Replace an interview's matched nodes with your own, chosen from get_interview.
+
+    match runs from 0 to 1: 1 for a skill the role is built around, about 0.5 for one it mentions.
+    Leave out nodes it doesn't need; 5 to 20 is usual. reason is a few words for the user, such as
+    "They run high-traffic services". If the role needs something no node covers, offer to add it
+    with propose_changes, then match it once the user has accepted.
+    """
+    await interviews.set_assistant_matches(interview_id, matches)
+    return summarize_interview(await interviews.get_interview_detail(interview_id))
+
+
+@tool
+async def update_interview(
+    interview_id: PyObjectId,
+    company: str | None = None,
+    round_date: date | None = None,
+    jd_text: str | None = None,
+) -> InterviewSummary:
+    """Change an interview's company, date or job description; leave out what stays the same.
+
+    A new job description is matched by tags and titles again, so match it by meaning afterwards.
+    """
+    given = {"company": company, "round_date": round_date, "jd_text": jd_text}
+    changes = {field: value for field, value in given.items() if value is not None}
+    await interviews.update_interview(interview_id, changes)
+    return summarize_interview(await interviews.get_interview_detail(interview_id))

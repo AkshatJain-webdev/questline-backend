@@ -2,12 +2,16 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from bson import ObjectId
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from app.algorithms.interview_matching import heuristic_matches, is_upcoming
+from app.algorithms.interview_matching import (
+    heuristic_matches,
+    is_upcoming,
+    matchable_nodes,
+)
 from app.models.goal import Goal
-from app.models.interview import Interview, MatchSource
-from app.models.node import Node
+from app.models.interview import Interview, InterviewMatch, MatchSource
+from app.models.node import Node, NodeStatus
 from app.services.errors import InvalidError, NotFoundError
 
 
@@ -94,6 +98,42 @@ async def update_interview(interview_id: ObjectId, changes: dict[str, Any]) -> I
         updated.matched_by = MatchSource.HEURISTIC
     await Interview.replace(updated)
     return updated
+
+
+class AssistantMatch(BaseModel):
+    node_slug: str
+    match: float = Field(ge=0, le=1)
+    reason: str = Field(min_length=1)
+
+
+# Unfinished nodes an interview could be matched to.
+async def list_matchable_nodes() -> list[Node]:
+    return matchable_nodes(await list_active_goal_nodes())
+
+
+# The assistant's matches replace whatever was there.
+async def set_assistant_matches(
+    interview_id: ObjectId, assistant_matches: list[AssistantMatch]
+) -> Interview:
+    interview = await get_interview(interview_id)
+    slugs = [match.node_slug for match in assistant_matches]
+    if len(set(slugs)) != len(slugs):
+        raise InvalidError("Each node can only be matched once")
+    nodes = await Node.find({"slug": {"$in": slugs}, "status": {"$ne": NodeStatus.ARCHIVED}})
+    node_ids_by_slug = {node.slug: node.id for node in nodes}
+    unknown = [slug for slug in slugs if slug not in node_ids_by_slug]
+    if unknown:
+        raise InvalidError(f"No active node has these slugs: {', '.join(unknown)}")
+
+    interview.matches = [
+        InterviewMatch(
+            node_id=node_ids_by_slug[match.node_slug], match=match.match, reason=match.reason
+        )
+        for match in sorted(assistant_matches, key=lambda match: -match.match)
+    ]
+    interview.matched_by = MatchSource.ASSISTANT
+    await Interview.replace(interview)
+    return interview
 
 
 async def delete_interview(interview_id: ObjectId) -> None:
