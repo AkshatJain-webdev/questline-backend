@@ -26,3 +26,5 @@ class Attempt(AppDBModel):
     passed: bool | None = None
     submitted_at: datetime
     graded_at: datetime | None = None
+    # Why grading with the saved Claude key failed; the attempt then waits for a grade over MCP.
+    grading_error: str | None = None

@@ -60,8 +60,6 @@ class AttemptDetail(BaseModel):
     questions: list[QuestionReview]
     # Empty until every answer has a grade.
     weakest_nodes: list[WeakNode]
-    # Why grading with the saved Claude key failed; the attempt then waits for a grade over MCP.
-    grading_error: str | None = None
 
 
 # An explain answer waiting for the user's assistant to grade it.
@@ -321,7 +319,6 @@ async def submit_attempt(knowledge_test_id: ObjectId, answers: dict[str, str]) -
     )
     await Attempt.insert(attempt)
 
-    grading_error = None
     user_settings = await get_user_settings()
     if user_settings.anthropic_api_key is not None and any(
         result.score is None for result in results
@@ -330,9 +327,8 @@ async def submit_attempt(knowledge_test_id: ObjectId, answers: dict[str, str]) -
             grades = await _grade_with_llm(results, questions_by_id, user_settings)
             attempt = attempt.model_copy(update={"results": _with_grades(results, grades)})
         except AppError as error:
-            grading_error = str(error)
-    detail = await _attempt_detail(await _save_attempt(attempt, knowledge_test.pass_mark))
-    return detail.model_copy(update={"grading_error": grading_error})
+            attempt = attempt.model_copy(update={"grading_error": str(error)})
+    return await _attempt_detail(await _save_attempt(attempt, knowledge_test.pass_mark))
 
 
 async def get_attempt(attempt_id: ObjectId) -> AttemptDetail:
@@ -380,7 +376,9 @@ async def grade_answers(attempt_id: ObjectId, grades: list[AnswerGrade]) -> Atte
 
     knowledge_test = (await get_knowledge_test(attempt.knowledge_test_id)).knowledge_test
     graded = await _save_attempt(
-        attempt.model_copy(update={"results": _with_grades(attempt.results, grades)}),
+        attempt.model_copy(
+            update={"results": _with_grades(attempt.results, grades), "grading_error": None}
+        ),
         knowledge_test.pass_mark,
     )
     return await _attempt_detail(graded)
