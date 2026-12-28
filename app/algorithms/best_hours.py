@@ -12,10 +12,10 @@ MIN_SESSIONS = 5
 BucketKey = tuple[Focus, HourBucket]
 
 
-# Done / started for timed sessions per node focus and hour bucket; small buckets are left out.
-def completion_rates(
+# Whether each timed session in the window ended done, per node focus and hour bucket.
+def bucket_outcomes(
     work_sessions: list[WorkSession], nodes_by_id: dict[ObjectId, Node], now: datetime
-) -> dict[BucketKey, float]:
+) -> dict[BucketKey, list[bool]]:
     outcomes_by_bucket: dict[BucketKey, list[bool]] = {}
     for work_session in work_sessions:
         node = nodes_by_id.get(work_session.node_id)
@@ -31,9 +31,16 @@ def completion_rates(
         outcomes_by_bucket.setdefault(key, []).append(
             work_session.outcome == WorkSessionOutcome.DONE
         )
+    return outcomes_by_bucket
+
+
+# Done / started per bucket; buckets with too few sessions are left out.
+def completion_rates(
+    work_sessions: list[WorkSession], nodes_by_id: dict[ObjectId, Node], now: datetime
+) -> dict[BucketKey, float]:
     return {
         key: sum(outcomes) / len(outcomes)
-        for key, outcomes in outcomes_by_bucket.items()
+        for key, outcomes in bucket_outcomes(work_sessions, nodes_by_id, now).items()
         if len(outcomes) >= MIN_SESSIONS
     }
 

@@ -27,6 +27,11 @@ def shrunk_multiplier(samples: list[Node]) -> float:
     return min(max(multiplier, MIN_MULTIPLIER), MAX_MULTIPLIER)
 
 
+# Only for a bucket with enough finished nodes to say something; otherwise None.
+def bucket_multiplier(samples: list[Node]) -> float | None:
+    return shrunk_multiplier(samples) if len(samples) >= MIN_BUCKET_SIZE else None
+
+
 # The goal and focus bucket, falling back to the whole goal, then to every finished node.
 def calibration_multiplier(goal_id: ObjectId, focus: Focus, finished_nodes: list[Node]) -> float:
     samples = [node for node in finished_nodes if is_calibration_sample(node)]
