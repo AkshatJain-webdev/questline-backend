@@ -13,6 +13,7 @@ from app.api import (
     nodes,
     picker,
     prerequisites,
+    user_settings,
     work_sessions,
 )
 from app.api.auth import require_api_token
@@ -55,6 +56,7 @@ api_router.include_router(knowledge_tests.router)
 api_router.include_router(nodes.router)
 api_router.include_router(picker.router)
 api_router.include_router(prerequisites.router)
+api_router.include_router(user_settings.router)
 api_router.include_router(work_sessions.router)
 app.include_router(api_router)
 # Starlette types every handler as taking Exception, though each only gets its own error type.

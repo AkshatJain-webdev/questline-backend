@@ -56,6 +56,10 @@ To use it from Claude Code while the backend runs locally:
 claude mcp add --transport http questline http://localhost:8000/mcp
 ```
 
+## Tests and the Claude key
+
+The app never uses a Claude key of its own. A user who saves their Claude API key in Settings gets questions generated and explain answers graded in the app, within a monthly cap. Without a key, their assistant connected over MCP (Claude, ChatGPT, Copilot or any MCP client) writes questions with `add_questions` and grades answers with `list_ungraded_answers` and `grade_answers`. The saved key is stored in the database and never sent to the browser.
+
 ## Deploy
 
 The `Dockerfile` runs on any container host and listens on the `PORT` it's given (8000 by default). The database must be a replica set; a MongoDB Atlas cluster already is one. Set:
@@ -86,3 +90,5 @@ Set these in the environment or in a git-ignored `.env` file. All of them have l
 | `API_TOKEN` | none | When set, every `/api` request needs `Authorization: Bearer <token>`; the web app asks for it once. Leave unset locally, always set it in a deploy. |
 | `MCP_PATH_SECRET` | none | When set, MCP is served at `/mcp/<secret>` instead of `/mcp`, so only someone with the full URL can use it |
 | `MCP_ALLOWED_HOSTS` | `["127.0.0.1:*", "localhost:*", "[::1]:*"]` | `Host` headers MCP accepts, as a JSON list; add the deploy's public host name |
+| `LLM_MODEL` | `claude-haiku-5-5` | Claude model for generating questions and grading, with the key each user saves in Settings |
+| `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION` | `0.10`, `0.50` | That model's prices, for the monthly spend and cap |
