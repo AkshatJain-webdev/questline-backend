@@ -6,6 +6,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.algorithms.picker import FOCUS_LEVELS
 from app.models.attempt import Attempt
+from app.models.evidence import Evidence
 from app.models.goal import Goal
 from app.models.knowledge_test import KnowledgeTest
 from app.models.node import Focus, Node, NodeStatus
@@ -162,10 +163,15 @@ async def archive_node(node_id: ObjectId) -> Node:
     return await get_node(node_id)
 
 
-# Deleting removes a node's questions, every test that drew on it and its reviews; archiving keeps them.
+# Deleting removes a node's evidence, questions, reviews and every test that drew on it; archiving keeps them.
 async def delete_learning_records(node_ids: list[ObjectId]) -> None:
     knowledge_test_ids = await KnowledgeTest.distinct("_id", {"node_ids": {"$in": node_ids}})
-    await Attempt.delete_many({"knowledge_test_id": {"$in": knowledge_test_ids}})
+    attempt_ids = await Attempt.distinct("_id", {"knowledge_test_id": {"$in": knowledge_test_ids}})
+    # A review test's result also sits on other nodes, where its link would now lead nowhere.
+    await Evidence.delete_many(
+        {"$or": [{"node_id": {"$in": node_ids}}, {"attempt_id": {"$in": attempt_ids}}]}
+    )
+    await Attempt.delete_many({"_id": {"$in": attempt_ids}})
     await KnowledgeTest.delete_many({"_id": {"$in": knowledge_test_ids}})
     await Question.delete_many({"node_id": {"$in": node_ids}})
     await ReviewState.delete_many({"node_id": {"$in": node_ids}})

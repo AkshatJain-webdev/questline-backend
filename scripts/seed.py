@@ -4,6 +4,7 @@ from pathlib import Path
 
 from app.db import client, create_indexes
 from app.models.attempt import Attempt
+from app.models.evidence import Evidence
 from app.models.goal import Goal
 from app.models.knowledge_test import KnowledgeTest
 from app.models.node import Node
@@ -22,6 +23,7 @@ async def main() -> None:
     try:
         await create_indexes()
         # Wipes the old data first, so the script can be rerun.
+        await Evidence.delete_many({})
         await Attempt.delete_many({})
         await KnowledgeTest.delete_many({})
         await Question.delete_many({})

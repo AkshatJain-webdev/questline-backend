@@ -24,6 +24,7 @@ from app.models.node import Node, NodeStatus, RequiredTest
 from app.models.question import Question, QuestionAuthor, QuestionContent, QuestionType
 from app.models.user_settings import UserSettings
 from app.services.errors import AppError, ConflictError, InvalidError, NotFoundError
+from app.services.evidence import attach_graded_attempt
 from app.services.lifecycle import recompute_statuses
 from app.services.nodes import get_node
 from app.services.reviews import list_due_reviews, record_attempt_reviews
@@ -285,6 +286,7 @@ async def _save_attempt(attempt: Attempt, knowledge_test: KnowledgeTest) -> Atte
     if attempt.grade is None:
         return attempt
 
+    await attach_graded_attempt(attempt, knowledge_test)
     questions = await Question.find({"_id": {"$in": knowledge_test.question_ids}})
     await record_attempt_reviews(
         attempt.results, {question.id: question.node_id for question in questions}

@@ -5,8 +5,9 @@ from pydantic import BaseModel, Field
 
 from app.models.changeset import Changeset
 from app.models.common import PyObjectId
+from app.models.evidence import Evidence
 from app.models.node import Focus, Node, NodeUpdate
-from app.services import changesets, nodes
+from app.services import changesets, evidence, nodes
 
 router = APIRouter(prefix="/nodes", tags=["nodes"])
 
@@ -41,6 +42,11 @@ async def create_node(body: NodeCreate) -> Node:
 @router.patch("/{node_id}")
 async def update_node(node_id: PyObjectId, body: NodeUpdate) -> Node:
     return await nodes.update_node(node_id, body.model_dump(exclude_unset=True))
+
+
+@router.get("/{node_id}/evidence")
+async def list_evidence(node_id: PyObjectId) -> list[Evidence]:
+    return await evidence.list_evidence(node_id)
 
 
 # Children of a node that keeps getting abandoned, proposed by Claude with the user's key.

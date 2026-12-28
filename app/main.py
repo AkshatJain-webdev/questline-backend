@@ -8,6 +8,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from app.api import (
     changesets,
+    evidence,
     goals,
     interviews,
     knowledge_tests,
@@ -54,6 +55,7 @@ app.add_middleware(
 )
 api_router = APIRouter(prefix="/api", dependencies=[Depends(require_api_token)])
 api_router.include_router(changesets.router)
+api_router.include_router(evidence.router)
 api_router.include_router(goals.router)
 api_router.include_router(interviews.router)
 api_router.include_router(knowledge_tests.router)
