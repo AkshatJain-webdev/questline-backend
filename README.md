@@ -58,6 +58,8 @@ python -m scripts.migrate_nested_fields
 
 The app serves an MCP server at `/mcp`, so an AI agent can read your goals, ask what to work on next and propose changes. Proposals arrive on the Changesets page and change nothing until you accept them.
 
+It can also match an interview's job description to your nodes by meaning, which the app itself only does by tags and titles. Those matches are saved directly, without a changeset.
+
 To use it from Claude Code while the backend runs locally:
 
 ```bash
