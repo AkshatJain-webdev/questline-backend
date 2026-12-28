@@ -17,6 +17,9 @@ from app.services.errors import ConflictError, InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
 from app.services.prerequisites import add_prerequisite
 
+# Abandoned this often, a node is probably too big to finish in one sitting.
+SPLIT_ABANDON_COUNT = 2
+
 
 def _auto_prerequisite_parent_id(node: Node) -> ObjectId | None:
     # A non-optional child must be done before its parent can open.
@@ -66,6 +69,16 @@ async def get_node(node_id: ObjectId) -> Node:
     if node is None:
         raise NotFoundError(f"Node {node_id} not found")
     return node
+
+
+async def list_nodes_to_split() -> list[Node]:
+    return await Node.find(
+        {
+            "abandon_count": {"$gte": SPLIT_ABANDON_COUNT},
+            "status": {"$nin": [NodeStatus.DONE, NodeStatus.ARCHIVED]},
+        },
+        sort=[("abandon_count", -1)],
+    )
 
 
 async def get_node_by_slug(slug: str) -> Node:

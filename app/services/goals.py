@@ -19,6 +19,7 @@ from app.models.work_session import WorkSession
 from app.services.errors import InvalidError, NotFoundError
 from app.services.lifecycle import recompute_statuses
 from app.services.nodes import delete_learning_records
+from app.services.readiness import GoalReadiness, get_readiness_by_goal_id
 from app.services.work_sessions import get_goal_activity
 
 
@@ -45,12 +46,14 @@ class GoalOverview(BaseModel):
     done_nodes: int
     # Archived nodes aren't counted.
     total_nodes: int
+    readiness: GoalReadiness | None
 
 
 async def get_overview() -> list[GoalOverview]:
     goals = await Goal.find()
     nodes = await Node.find({"status": {"$ne": NodeStatus.ARCHIVED}})
     activity_by_goal_id = await get_goal_activity([goal.id for goal in goals], datetime.now(UTC))
+    readiness_by_goal_id = await get_readiness_by_goal_id()
     overviews = []
     for goal in goals:
         goal_nodes = [node for node in nodes if node.goal_id == goal.id]
@@ -62,6 +65,7 @@ async def get_overview() -> list[GoalOverview]:
                 open_nodes=sum(node.status == NodeStatus.OPEN for node in goal_nodes),
                 done_nodes=sum(node.status == NodeStatus.DONE for node in goal_nodes),
                 total_nodes=len(goal_nodes),
+                readiness=readiness_by_goal_id.get(goal.id),
             )
         )
     return overviews

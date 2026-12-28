@@ -65,6 +65,7 @@ class NodeSummary(BaseModel):
     score: int
     required_open_score: int | None
     done_criteria: str
+    abandon_count: int
 
 
 def summarize(node: Node) -> NodeSummary:
@@ -313,3 +314,15 @@ async def grade_answers(attempt_id: PyObjectId, grades: list[AnswerGrade]) -> Gr
         score=grade.score if grade else None,
         passed=grade.passed if grade else None,
     )
+
+
+@tool
+async def list_nodes_to_split() -> list[NodeSummary]:
+    """Nodes the user has abandoned twice or more, most abandoned first.
+
+    A node that keeps being abandoned is usually too big to finish in one sitting. To split one,
+    read it with get_node, then propose_changes with 2 to 4 create_node ops whose parent is its id,
+    each finishable in one sitting with an output-based done_criteria. Children that aren't
+    optional become its prerequisites, so it completes when they're done.
+    """
+    return [summarize(node) for node in await nodes.list_nodes_to_split()]

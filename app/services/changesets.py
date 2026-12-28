@@ -2,8 +2,10 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from bson import ObjectId
+from pydantic import BaseModel, Field
 
 from app.db import is_replica_set, transaction
+from app.llm.client import complete_json
 from app.models.changeset import (
     AddPrerequisiteOperation,
     ArchiveNodeOperation,
@@ -17,11 +19,12 @@ from app.models.changeset import (
     UpdateNodeOperation,
 )
 from app.models.goal import Goal
-from app.models.node import Node
+from app.models.node import Focus, Node
 from app.services.errors import AppError, ConflictError, InvalidError, NotFoundError
-from app.services.goals import create_goal
-from app.services.nodes import archive_node, create_node, update_node
+from app.services.goals import create_goal, get_goal
+from app.services.nodes import archive_node, create_node, get_node, update_node
 from app.services.prerequisites import add_prerequisite, remove_prerequisite
+from app.services.user_settings import get_user_settings
 
 EntityKind = Literal["goal", "node"]
 
@@ -148,3 +151,57 @@ async def accept_changeset(changeset_id: ObjectId) -> Changeset:
                 raise ConflictError(f"op {index} ({op.label()}): {error}") from None
         await Changeset.replace(accepted)
     return accepted
+
+
+class ProposedChild(BaseModel):
+    title: str
+    description: str
+    done_criteria: str
+    est_minutes: int = Field(gt=0)
+    focus: Focus
+
+
+class SplitProposal(BaseModel):
+    children: list[ProposedChild] = Field(min_length=2, max_length=4)
+
+
+# Asks Claude, with the user's key, for smaller children; they arrive as a pending changeset.
+async def propose_split(node_id: ObjectId) -> Changeset:
+    node = await get_node(node_id)
+    user_settings = await get_user_settings()
+    if user_settings.anthropic_api_key is None:
+        raise ConflictError(
+            "Add your Claude API key in Settings, or ask an assistant connected to Questline "
+            "to propose a split"
+        )
+    goal = await get_goal(node.goal_id)
+    node_text = (
+        f"Goal: {goal.title}\nNode: {node.title}\nDescription: {node.description}\n"
+        f"Done criteria: {node.done_criteria}\nEstimate: {node.est_minutes} minutes\n"
+        f"Focus: {node.focus}\nAbandoned {node.abandon_count} times"
+    )
+    proposal = await complete_json(
+        "split_node",
+        "split_node_v1",
+        node_text,
+        SplitProposal,
+        user_settings.anthropic_api_key,
+        user_settings.llm_monthly_cap_usd,
+    )
+    ops: list[Operation] = [
+        CreateNodeOperation(
+            op="create_node",
+            key=f"$part{number}",
+            goal=str(node.goal_id),
+            parent=str(node.id),
+            slug=f"{node.slug}-part-{number}",
+            title=child.title,
+            description=child.description,
+            done_criteria=child.done_criteria,
+            est_minutes=child.est_minutes,
+            focus=child.focus,
+            tags=node.tags,
+        )
+        for number, child in enumerate(proposal.children, start=1)
+    ]
+    return await create_changeset(ChangesetSource.LLM, f"Split {node.title}", ops)

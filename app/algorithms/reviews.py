@@ -19,8 +19,8 @@ def rating_for_score(score: float) -> Rating:
     return Rating.Easy
 
 
-def reviewed(review_state: ReviewState, rating: Rating, now: datetime) -> ReviewState:
-    card = Card(
+def _card(review_state: ReviewState) -> Card:
+    return Card(
         state=State(review_state.state),
         step=review_state.step,
         stability=review_state.stability,
@@ -28,7 +28,10 @@ def reviewed(review_state: ReviewState, rating: Rating, now: datetime) -> Review
         due=review_state.due_at,
         last_review=review_state.last_review_at,
     )
-    card, _ = SCHEDULER.review_card(card, rating, now)
+
+
+def reviewed(review_state: ReviewState, rating: Rating, now: datetime) -> ReviewState:
+    card, _ = SCHEDULER.review_card(_card(review_state), rating, now)
     return review_state.model_copy(
         update={
             "state": card.state.value,
@@ -53,3 +56,8 @@ def first_review_state(node_id: ObjectId, now: datetime) -> ReviewState:
         last_review_at=None,
     )
     return reviewed(unreviewed, Rating.Good, now)
+
+
+# Chance the node is still remembered now, 0 to 1.
+def retrievability(review_state: ReviewState, now: datetime) -> float:
+    return SCHEDULER.get_card_retrievability(_card(review_state), now)

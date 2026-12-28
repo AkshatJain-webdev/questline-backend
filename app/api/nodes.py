@@ -3,9 +3,10 @@ from typing import Any
 from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
+from app.models.changeset import Changeset
 from app.models.common import PyObjectId
 from app.models.node import Focus, Node, NodeUpdate
-from app.services import nodes
+from app.services import changesets, nodes
 
 router = APIRouter(prefix="/nodes", tags=["nodes"])
 
@@ -40,6 +41,12 @@ async def create_node(body: NodeCreate) -> Node:
 @router.patch("/{node_id}")
 async def update_node(node_id: PyObjectId, body: NodeUpdate) -> Node:
     return await nodes.update_node(node_id, body.model_dump(exclude_unset=True))
+
+
+# Children of a node that keeps getting abandoned, proposed by Claude with the user's key.
+@router.post("/{node_id}/split-proposal", status_code=status.HTTP_201_CREATED)
+async def propose_split(node_id: PyObjectId) -> Changeset:
+    return await changesets.propose_split(node_id)
 
 
 @router.delete("/{node_id}/required-test")
