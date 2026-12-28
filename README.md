@@ -66,6 +66,22 @@ To use it from Claude Code while the backend runs locally:
 claude mcp add --transport http questline http://localhost:8000/mcp
 ```
 
+## GitHub commits
+
+A push to GitHub can attach its commits to nodes as evidence. Name the node by its slug in the commit message:
+
+- `[ql:mc-typeahead-01]` attaches the commit to that node.
+- `[ql:mc-typeahead-01 done]` also ends the timer running on that node, as done. A node that still needs its test keeps its timer.
+
+To set it up once the backend is deployed, set `GITHUB_WEBHOOK_SECRET` to a long random value. Then, in the repository on GitHub, open Settings > Webhooks > Add webhook:
+
+- Payload URL: `https://<backend host>/api/webhooks/github`
+- Content type: `application/json`
+- Secret: the same value
+- Events: just the push event
+
+Each delivery's response on that page lists the nodes it attached commits to and any slugs it didn't recognise.
+
 ## Tests and the Claude key
 
 The app never uses a Claude key of its own. A user who saves their Claude API key in Settings gets questions generated and explain answers graded in the app, within a monthly cap. Without a key, their assistant connected over MCP (Claude, ChatGPT, Copilot or any MCP client) writes questions with `add_questions` and grades answers with `list_ungraded_answers` and `grade_answers`. The saved key is stored in the database and never sent to the browser.
@@ -100,5 +116,6 @@ Set these in the environment or in a git-ignored `.env` file. All of them have l
 | `API_TOKEN` | none | When set, every `/api` request needs `Authorization: Bearer <token>`; the web app asks for it once. Leave unset locally, always set it in a deploy. |
 | `MCP_PATH_SECRET` | none | When set, MCP is served at `/mcp/<secret>` instead of `/mcp`, so only someone with the full URL can use it |
 | `MCP_ALLOWED_HOSTS` | `["127.0.0.1:*", "localhost:*", "[::1]:*"]` | `Host` headers MCP accepts, as a JSON list; add the deploy's public host name |
+| `GITHUB_WEBHOOK_SECRET` | none | Checks that webhook calls come from GitHub; without it they are all refused |
 | `LLM_MODEL` | `claude-haiku-5-5` | Claude model for generating questions and grading, with the key each user saves in Settings |
 | `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION` | `0.10`, `0.50` | That model's prices, for the monthly spend and cap |

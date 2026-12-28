@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     mcp_path_secret: str | None = None
     # Host headers MCP accepts, against DNS rebinding; a deploy adds its public host name.
     mcp_allowed_hosts: list[str] = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    # Signs GitHub's webhook calls; without it they are all refused.
+    github_webhook_secret: str | None = None
     # Used with the key each user saves in Settings; the prices must match the model.
     llm_model: str = "claude-haiku-5-5"
     llm_input_usd_per_million: float = 0.10

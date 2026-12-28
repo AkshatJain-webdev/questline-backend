@@ -18,6 +18,7 @@ from app.api import (
     reviews,
     stats,
     user_settings,
+    webhooks,
     work_sessions,
 )
 from app.api.auth import require_api_token
@@ -67,6 +68,7 @@ api_router.include_router(stats.router)
 api_router.include_router(user_settings.router)
 api_router.include_router(work_sessions.router)
 app.include_router(api_router)
+app.include_router(webhooks.router, prefix="/api")
 # Starlette types every handler as taking Exception, though each only gets its own error type.
 app.add_exception_handler(AppError, handle_app_error)  # type: ignore[arg-type]
 app.add_exception_handler(
