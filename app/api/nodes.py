@@ -11,7 +11,7 @@ from app.services import changesets, nodes
 router = APIRouter(prefix="/nodes", tags=["nodes"])
 
 
-# Status, keywords and embedding are set by the server, never by the client.
+# Status is set by the server, never by the client.
 class NodeCreate(BaseModel):
     slug: str
     goal_id: PyObjectId

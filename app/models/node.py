@@ -61,12 +61,8 @@ class Node(AppDBModel):
     time_drift_reason: TimeDriftReason | None = None
     # Energy and concentration needed, combined.
     focus: Focus
-    # Controlled vocabulary shared across nodes; keywords are free-form.
+    # Skill names shared across nodes; matched against job descriptions.
     tags: list[str] = Field(default_factory=list)
-    # Free-form, generated when the node is created.
-    keywords: list[str] = Field(default_factory=list)
-    # Vector of title + description + tags, for semantic search.
-    embedding: list[float] | None = None
     status: NodeStatus = NodeStatus.LOCKED
     abandon_count: int = 0
     # Links to material for working on this node.
