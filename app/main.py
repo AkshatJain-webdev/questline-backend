@@ -9,6 +9,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from app.api import (
     accounts,
     changesets,
+    connections,
     daily_brief,
     evidence,
     goals,
@@ -28,12 +29,13 @@ from app.api.auth import require_login
 from app.config import settings
 from app.db import client
 from app.db import lifespan as db_lifespan
+from app.mcp.personal_address import PersonalMcpAddress
 from app.mcp.server import questline_mcp
 from app.services.errors import AppError, handle_app_error, handle_request_validation_error
 
 # Stateless: each MCP request stands alone, so no session is kept between calls.
 mcp_app = questline_mcp.streamable_http_app(
-    streamable_http_path=f"/mcp/{settings.MCP_PATH_SECRET}" if settings.MCP_PATH_SECRET else "/mcp",
+    streamable_http_path="/mcp",
     stateless_http=True,
     transport_security=TransportSecuritySettings(
         allowed_hosts=settings.MCP_ALLOWED_HOSTS,
@@ -59,6 +61,7 @@ app.add_middleware(
 )
 api_router = APIRouter(prefix="/api", dependencies=[Depends(require_login)])
 api_router.include_router(changesets.router)
+api_router.include_router(connections.router)
 api_router.include_router(daily_brief.router)
 api_router.include_router(evidence.router)
 api_router.include_router(goals.router)
@@ -89,5 +92,4 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "mongo": "ok"}
 
 
-# Mounted last so the API routes match first.
-app.mount("/", mcp_app)
+app.mount("/mcp", PersonalMcpAddress(mcp_app))

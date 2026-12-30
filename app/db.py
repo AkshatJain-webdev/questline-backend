@@ -42,6 +42,7 @@ async def is_replica_set() -> bool:
 
 async def create_indexes() -> None:
     await db["users"].create_index("email", unique=True)
+    await db["users"].create_index("mcp_secret_hash")
     await db["login_tokens"].create_index("token_hash", unique=True)
     await db["login_tokens"].create_index("user_id")
     # MongoDB deletes expired logins itself.

@@ -18,7 +18,8 @@ class GithubEvent(BaseModel):
     commits: list[PushedCommit] = Field(default_factory=list)
 
 
-@router.post("/github")
+# The address names the user, and the signature proves the push is from their repository.
+@router.post("/github/{user_id}")
 async def receive_github_event(
     body: GithubEvent, x_github_event: Annotated[str, Header()]
 ) -> PushResult:
