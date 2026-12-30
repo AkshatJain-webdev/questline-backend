@@ -49,7 +49,7 @@ async def list_evidence(node_id: PyObjectId) -> list[Evidence]:
     return await evidence.list_evidence(node_id)
 
 
-# Children of a node that keeps getting abandoned, proposed by Claude with the user's key.
+# Children of a node that keeps getting abandoned, proposed by the user's chosen model with their key.
 @router.post("/{node_id}/split-proposal", status_code=status.HTTP_201_CREATED)
 async def propose_split(node_id: PyObjectId) -> Changeset:
     return await changesets.propose_split(node_id)

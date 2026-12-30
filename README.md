@@ -109,11 +109,13 @@ To set it up once the backend is deployed, create a secret in Settings under Git
 
 Each delivery's response on that page lists the nodes it attached commits to and any slugs it didn't recognise.
 
-## Tests and the Claude key
+## Tests and the API key
 
-The app never uses a Claude key of its own. A user who saves their Claude API key in Settings gets questions generated and explain answers graded in the app, within a monthly cap. Without a key, their assistant connected over MCP (Claude, ChatGPT, Copilot or any MCP client) writes questions with `add_questions` and grades answers with `list_ungraded_answers` and `grade_answers`. The saved key is stored encrypted in the database and never sent to the browser.
+The app never uses an API key of its own. A user who saves their Claude API key in Settings gets questions written, explain answers graded and big nodes split in the app, by the Claude model they choose there and within a monthly cap. Without a key, their assistant connected over MCP (Claude, ChatGPT, Copilot or any MCP client) writes questions with `add_questions` and grades answers with `list_ungraded_answers` and `grade_answers`. The saved key is stored encrypted in the database and never sent to the browser.
 
-Each user chooses their Claude model in Settings. The models and their prices are listed in `app/llm/catalog.py`. Update the prices there when they change; they are only used to estimate spend.
+The models and their prices are listed in `app/llm/catalog.py`. Update the prices there when they change; they are only used to estimate spend.
+
+Claude is the only provider for now, but settings, keys and logged calls are all stored by provider. To add another, add it to `LlmProvider` and `LLM_PROVIDERS` in the catalog, and its adapter to `ADAPTERS` in `app/llm/client.py`. Existing data stays as it is.
 
 ## Deploy
 

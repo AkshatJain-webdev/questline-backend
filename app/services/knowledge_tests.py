@@ -110,7 +110,6 @@ async def add_questions(
 async def _generate_questions(
     node: Node, goal: Goal, user_settings: UserSettings
 ) -> list[Question]:
-    assert user_settings.llm_api_key is not None
     node_text = (
         f"Goal: {goal.title}\nNode: {node.title}\nDescription: {node.description}\n"
         f"Done criteria: {node.done_criteria}\nTags: {', '.join(node.tags) or 'none'}"
@@ -120,9 +119,7 @@ async def _generate_questions(
         "generate_questions_v1",
         node_text,
         GeneratedQuestions,
-        user_settings.llm_api_key,
-        user_settings.current_llm_model,
-        user_settings.llm_monthly_cap_usd,
+        user_settings,
     )
     return await add_questions(node.id, generated.questions, QuestionAuthor.LLM)
 
@@ -172,7 +169,7 @@ async def _ensure_questions(nodes: list[Node]) -> list[Question]:
     missing_slugs = [node.slug for node in nodes if node.id not in nodes_with_questions]
     if missing_slugs:
         raise ConflictError(
-            f"No questions yet for {', '.join(sorted(missing_slugs))}. Add your Claude API key "
+            f"No questions yet for {', '.join(sorted(missing_slugs))}. Add your API key "
             "in Settings, or ask an assistant connected to Questline to write questions for them."
         )
     return questions
@@ -328,7 +325,6 @@ async def _grade_with_llm(
     questions_by_id: dict[ObjectId, Question],
     user_settings: UserSettings,
 ) -> list[AnswerGrade]:
-    assert user_settings.llm_api_key is not None
     waiting = [result for result in results if result.score is None]
     answers_text = json.dumps(
         [
@@ -347,12 +343,10 @@ async def _grade_with_llm(
         "grade_explain_answers_v1",
         answers_text,
         LlmGrades,
-        user_settings.llm_api_key,
-        user_settings.current_llm_model,
-        user_settings.llm_monthly_cap_usd,
+        user_settings,
     )
     if {grade.question_id for grade in graded.grades} != {result.question_id for result in waiting}:
-        raise ConflictError("Claude didn't grade every answer")
+        raise ConflictError("The AI didn't grade every answer")
     return graded.grades
 
 

@@ -1,14 +1,18 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-import anthropic
 from pydantic import BaseModel, ValidationError
 
-from app.llm.catalog import LlmModel, LlmProvider
+from app.llm.adapter import LlmAdapter, LlmAnswer
+from app.llm.anthropic_adapter import AnthropicAdapter
+from app.llm.catalog import LLM_PROVIDERS, LlmModel, LlmProvider
 from app.models.llm_call import LlmCall
+from app.models.user_settings import UserSettings
 from app.services.errors import ConflictError
 
 PROMPTS_DIRECTORY = Path(__file__).parent / "prompts"
+
+ADAPTERS: dict[LlmProvider, LlmAdapter] = {LlmProvider.ANTHROPIC: AnthropicAdapter()}
 
 
 async def spend_this_month_usd() -> float:
@@ -17,54 +21,51 @@ async def spend_this_month_usd() -> float:
     return sum(call.cost_usd for call in calls)
 
 
-async def _log_call(purpose: str, model: LlmModel, usage: anthropic.types.Usage) -> None:
+async def _log_call(
+    purpose: str, provider: LlmProvider, model: LlmModel, answer: LlmAnswer
+) -> None:
     cost_usd = (
-        usage.input_tokens * model.input_usd_per_million
-        + usage.output_tokens * model.output_usd_per_million
+        answer.input_tokens * model.input_usd_per_million
+        + answer.output_tokens * model.output_usd_per_million
     ) / 1_000_000
     await LlmCall.insert(
         LlmCall(
             purpose=purpose,
+            provider=provider,
             model=model.id,
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
+            input_tokens=answer.input_tokens,
+            output_tokens=answer.output_tokens,
             cost_usd=cost_usd,
             created_at=datetime.now(UTC),
         )
     )
 
 
-# Checks a key by looking up the chosen model, which costs nothing.
 async def check_api_key(provider: LlmProvider, api_key: str, model: LlmModel) -> None:
-    client = anthropic.AsyncAnthropic(api_key=api_key)
-    try:
-        await client.models.retrieve(model.id)
-    except anthropic.AuthenticationError:
-        raise ConflictError("Claude refused this API key") from None
-    except (anthropic.NotFoundError, anthropic.PermissionDeniedError):
-        raise ConflictError(f"This API key can't use {model.id}") from None
-    except anthropic.APIStatusError as error:
-        raise ConflictError(f"Couldn't check the key with Claude: {error.message}") from None
-    except anthropic.APIConnectionError:
-        raise ConflictError("Couldn't reach Claude to check the key") from None
+    await ADAPTERS[provider].check_api_key(api_key, model.id)
 
 
-# One schema-validated answer; an answer that doesn't validate gets one retry with the problem.
+# One schema-validated answer from the user's chosen model, with their saved key. An answer that
+# doesn't validate gets one retry with the problem.
 async def complete_json[OutputModel: BaseModel](
     purpose: str,
     prompt_name: str,
     user_content: str,
     output_model: type[OutputModel],
-    api_key: str,
-    model: LlmModel,
-    monthly_cap_usd: float,
+    user_settings: UserSettings,
 ) -> OutputModel:
-    if await spend_this_month_usd() >= monthly_cap_usd:
+    api_key = user_settings.llm_api_key
+    if api_key is None:
+        raise ConflictError("Add your API key in Settings first")
+    if await spend_this_month_usd() >= user_settings.llm_monthly_cap_usd:
         raise ConflictError(
-            f"This month's Claude spend has reached the ${monthly_cap_usd:.2f} cap set in Settings"
+            "This month's AI spend has reached the "
+            f"${user_settings.llm_monthly_cap_usd:.2f} cap set in Settings"
         )
+    provider = user_settings.llm_provider
+    provider_name = LLM_PROVIDERS[provider].name
+    model = user_settings.current_llm_model
     system = (PROMPTS_DIRECTORY / f"{prompt_name}.md").read_text(encoding="utf-8")
-    client = anthropic.AsyncAnthropic(api_key=api_key)
     problem = ""
     for _ in range(2):
         content = (
@@ -72,28 +73,20 @@ async def complete_json[OutputModel: BaseModel](
             if not problem
             else f"{user_content}\n\nYour last answer was rejected: {problem}"
         )
+        answer = await ADAPTERS[provider].complete(
+            api_key, model.id, system, content, output_model
+        )
+        # Logged before validating, since a rejected answer is billed too.
+        await _log_call(purpose, provider, model, answer)
+        if answer.is_refusal:
+            raise ConflictError(f"{provider_name} declined this request")
+        if answer.problem is not None:
+            problem = answer.problem
+            continue
         try:
-            response = await client.messages.parse(
-                model=model.id,
-                max_tokens=16000,
-                system=system,
-                messages=[{"role": "user", "content": content}],
-                output_format=output_model,
-            )
+            return output_model.model_validate_json(answer.text)
         except ValidationError as error:
             problem = str(error)
-            continue
-        except anthropic.AuthenticationError:
-            raise ConflictError("Claude refused the saved API key; check it in Settings") from None
-        except anthropic.APIStatusError as error:
-            raise ConflictError(f"Claude returned an error: {error.message}") from None
-        except anthropic.APIConnectionError:
-            raise ConflictError("Couldn't reach Claude; try again") from None
-
-        await _log_call(purpose, model, response.usage)
-        if response.stop_reason == "refusal":
-            raise ConflictError("Claude declined this request")
-        if response.stop_reason == "end_turn" and response.parsed_output is not None:
-            return response.parsed_output
-        problem = f"it stopped with {response.stop_reason} before a complete answer"
-    raise ConflictError(f"Claude's answer didn't match the expected format twice ({problem})")
+    raise ConflictError(
+        f"{provider_name}'s answer didn't match the expected format twice ({problem})"
+    )

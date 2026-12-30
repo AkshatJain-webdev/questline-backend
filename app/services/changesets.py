@@ -165,13 +165,13 @@ class SplitProposal(BaseModel):
     children: list[ProposedChild] = Field(min_length=2, max_length=4)
 
 
-# Asks Claude, with the user's key, for smaller children; they arrive as a pending changeset.
+# Asks the user's chosen model, with their key, for smaller children; they arrive as a pending changeset.
 async def propose_split(node_id: ObjectId) -> Changeset:
     node = await get_node(node_id)
     user_settings = await get_user_settings()
     if user_settings.llm_api_key is None:
         raise ConflictError(
-            "Add your Claude API key in Settings, or ask an assistant connected to Questline "
+            "Add your API key in Settings, or ask an assistant connected to Questline "
             "to propose a split"
         )
     goal = await get_goal(node.goal_id)
@@ -185,9 +185,7 @@ async def propose_split(node_id: ObjectId) -> Changeset:
         "split_node_v1",
         node_text,
         SplitProposal,
-        user_settings.llm_api_key,
-        user_settings.current_llm_model,
-        user_settings.llm_monthly_cap_usd,
+        user_settings,
     )
     ops: list[Operation] = [
         CreateNodeOperation(

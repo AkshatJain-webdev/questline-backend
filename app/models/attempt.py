@@ -31,5 +31,5 @@ class Attempt(AppDBModel):
     submitted_at: datetime
     # Set once every answer has a grade.
     grade: AttemptGrade | None = None
-    # Why grading with the saved Claude key failed; the attempt then waits for a grade over MCP.
+    # Why grading with the saved API key failed; the attempt then waits for a grade over MCP.
     grading_error: str | None = None
