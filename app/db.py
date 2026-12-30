@@ -36,6 +36,11 @@ async def is_replica_set() -> bool:
 
 
 async def create_indexes() -> None:
+    await db["users"].create_index("email", unique=True)
+    await db["login_tokens"].create_index("token_hash", unique=True)
+    await db["login_tokens"].create_index("user_id")
+    # MongoDB deletes expired logins itself.
+    await db["login_tokens"].create_index("expires_at", expireAfterSeconds=0)
     await db["nodes"].create_index("slug", unique=True)
     await db["nodes"].create_index("goal_id")
     # Also serves lookups by node_id alone (index prefix), so node_id gets no index of its own.

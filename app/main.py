@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.transport_security import TransportSecuritySettings
 
 from app.api import (
+    accounts,
     changesets,
     daily_brief,
     evidence,
@@ -19,6 +20,7 @@ from app.api import (
     reviews,
     stats,
     user_settings,
+    users,
     webhooks,
     work_sessions,
 )
@@ -70,6 +72,8 @@ api_router.include_router(stats.router)
 api_router.include_router(user_settings.router)
 api_router.include_router(work_sessions.router)
 app.include_router(api_router)
+app.include_router(accounts.router, prefix="/api")
+app.include_router(users.router, prefix="/api")
 app.include_router(webhooks.router, prefix="/api")
 # Starlette types every handler as taking Exception, though each only gets its own error type.
 app.add_exception_handler(AppError, handle_app_error)  # type: ignore[arg-type]
