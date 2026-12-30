@@ -19,13 +19,13 @@ async def spend_this_month_usd() -> float:
 
 async def _log_call(purpose: str, usage: anthropic.types.Usage) -> None:
     cost_usd = (
-        usage.input_tokens * settings.llm_input_usd_per_million
-        + usage.output_tokens * settings.llm_output_usd_per_million
+        usage.input_tokens * settings.LLM_INPUT_USD_PER_MILLION
+        + usage.output_tokens * settings.LLM_OUTPUT_USD_PER_MILLION
     ) / 1_000_000
     await LlmCall.insert(
         LlmCall(
             purpose=purpose,
-            model=settings.llm_model,
+            model=settings.LLM_MODEL,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             cost_usd=cost_usd,
@@ -38,7 +38,7 @@ async def _log_call(purpose: str, usage: anthropic.types.Usage) -> None:
 async def check_api_key(api_key: str) -> None:
     client = anthropic.AsyncAnthropic(api_key=api_key)
     try:
-        await client.models.retrieve(settings.llm_model)
+        await client.models.retrieve(settings.LLM_MODEL)
     except anthropic.AuthenticationError:
         raise ConflictError("Claude refused this API key") from None
     except anthropic.APIStatusError as error:
@@ -71,7 +71,7 @@ async def complete_json[OutputModel: BaseModel](
         )
         try:
             response = await client.messages.parse(
-                model=settings.llm_model,
+                model=settings.LLM_MODEL,
                 max_tokens=16000,
                 system=system,
                 messages=[{"role": "user", "content": content}],

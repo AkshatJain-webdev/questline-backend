@@ -11,8 +11,8 @@ from app.config import settings
 
 # One client per process: it's a connection pool, and creating it doesn't connect yet.
 # tz_aware so stored dates come back comparable with datetime.now(UTC).
-client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(settings.mongo_uri, tz_aware=True)
-db = client[settings.mongo_db_name]
+client: AsyncMongoClient[dict[str, Any]] = AsyncMongoClient(settings.MONGO_DB_URI, tz_aware=True)
+db = client[settings.MONGO_DB_NAME]
 
 # Set inside transaction(); AppDBModel passes it to every call so they all join the transaction.
 current_session: ContextVar[AsyncClientSession | None] = ContextVar("current_session", default=None)

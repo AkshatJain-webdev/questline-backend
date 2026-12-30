@@ -10,6 +10,7 @@ You need [uv](https://docs.astral.sh/uv/) and MongoDB running on port 27017.
 uv venv
 source .venv/bin/activate    # Windows: .venv\Scripts\activate
 uv sync --dev
+cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
@@ -36,7 +37,7 @@ Docker Compose already starts Mongo as a replica set. For a locally installed Mo
    mongosh --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
    ```
 
-`mongosh --eval 'rs.status().ok'` prints `1` once it's done. The default `MONGO_URI` keeps working.
+`mongosh --eval 'rs.status().ok'` prints `1` once it's done. The default `MONGO_DB_URI` keeps working.
 
 ## Seed the database
 
@@ -96,7 +97,7 @@ The app never uses a Claude key of its own. A user who saves their Claude API ke
 
 The `Dockerfile` runs on any container host and listens on the `PORT` it's given (8000 by default). The database must be a replica set; a MongoDB Atlas cluster already is one. Set:
 
-- `MONGO_URI`: the database's connection string.
+- `MONGO_DB_URI`: the database's connection string.
 - `API_TOKEN` and `MCP_PATH_SECRET`: long random values, e.g. from `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 - `CORS_ALLOWED_ORIGINS`: the web app's URL, e.g. `["https://questline.example.com"]`.
 - `MCP_ALLOWED_HOSTS`: the backend's public host name, e.g. `["questline-api.example.com"]`.
@@ -112,11 +113,11 @@ docker compose run --rm backend python -m scripts.seed
 
 ## Configuration
 
-Set these in the environment or in a git-ignored `.env` file. All of them have local defaults.
+Set these in the environment or in the git-ignored `.env` file (start from `.env.example`). They are loaded into `settings` in `app/config.py`, under the same names. All of them have local defaults.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string |
+| `MONGO_DB_URI` | `mongodb://localhost:27017` | MongoDB connection string |
 | `MONGO_DB_NAME` | `questline` | Database name |
 | `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000"]` | Web app origins allowed to call the API, as a JSON list |
 | `API_TOKEN` | none | When set, every `/api` request needs `Authorization: Bearer <token>`; the web app asks for it once. Leave unset locally, always set it in a deploy. |

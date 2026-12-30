@@ -10,9 +10,9 @@ from app.services.errors import UnauthorizedError
 
 
 async def require_api_token(authorization: Annotated[str | None, Header()] = None) -> None:
-    if settings.api_token is None:
+    if settings.API_TOKEN is None:
         return
-    expected = f"Bearer {settings.api_token}".encode()
+    expected = f"Bearer {settings.API_TOKEN}".encode()
     if authorization is None or not secrets.compare_digest(authorization.encode(), expected):
         raise UnauthorizedError("Log in with the API token")
 
@@ -21,10 +21,10 @@ async def require_api_token(authorization: Annotated[str | None, Header()] = Non
 async def require_github_signature(
     request: Request, x_hub_signature_256: Annotated[str | None, Header()] = None
 ) -> None:
-    if settings.github_webhook_secret is None:
+    if settings.GITHUB_WEBHOOK_SECRET is None:
         raise UnauthorizedError("GITHUB_WEBHOOK_SECRET isn't set")
     digest = hmac.new(
-        settings.github_webhook_secret.encode(), await request.body(), hashlib.sha256
+        settings.GITHUB_WEBHOOK_SECRET.encode(), await request.body(), hashlib.sha256
     ).hexdigest()
     expected = f"sha256={digest}".encode()
     if x_hub_signature_256 is None or not secrets.compare_digest(

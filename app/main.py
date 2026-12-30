@@ -31,10 +31,10 @@ from app.services.errors import AppError, handle_app_error, handle_request_valid
 
 # Stateless: each MCP request stands alone, so no session is kept between calls.
 mcp_app = questline_mcp.streamable_http_app(
-    streamable_http_path=f"/mcp/{settings.mcp_path_secret}" if settings.mcp_path_secret else "/mcp",
+    streamable_http_path=f"/mcp/{settings.MCP_PATH_SECRET}" if settings.MCP_PATH_SECRET else "/mcp",
     stateless_http=True,
     transport_security=TransportSecuritySettings(
-        allowed_hosts=settings.mcp_allowed_hosts,
+        allowed_hosts=settings.MCP_ALLOWED_HOSTS,
         # Browser-based MCP clients, such as the MCP Inspector, run locally.
         allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
     ),
@@ -51,7 +51,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 app = FastAPI(title="Questline API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_allowed_origins,
+    allow_origins=settings.CORS_ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )

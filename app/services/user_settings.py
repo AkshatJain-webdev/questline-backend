@@ -26,7 +26,7 @@ async def get_user_settings_view() -> UserSettingsView:
     return UserSettingsView(
         has_anthropic_api_key=key is not None,
         anthropic_api_key_hint=f"…{key[-4:]}" if key else None,
-        llm_model=settings.llm_model,
+        llm_model=settings.LLM_MODEL,
         llm_monthly_cap_usd=user_settings.llm_monthly_cap_usd,
         llm_spend_this_month_usd=round(await spend_this_month_usd(), 4),
     )
