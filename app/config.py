@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     # Real environment variables win over .env; .env is for local overrides only.
     model_config = SettingsConfigDict(env_file=".env")
 
-    MONGO_DB_URI: str = "mongodb://localhost:27017"
+    MONGO_URI: str = "mongodb://localhost:27017"
     MONGO_DB_NAME: str = "questline"
     # Set as a JSON list in the environment, e.g. ["https://app.example.com"].
     CORS_ALLOWED_ORIGINS: list[str] = ["http://localhost:3000"]

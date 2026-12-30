@@ -37,7 +37,7 @@ Docker Compose already starts Mongo as a replica set. For a locally installed Mo
    mongosh --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
    ```
 
-`mongosh --eval 'rs.status().ok'` prints `1` once it's done. The default `MONGO_DB_URI` keeps working.
+`mongosh --eval 'rs.status().ok'` prints `1` once it's done. The default `MONGO_URI` keeps working.
 
 ## Accounts
 
@@ -117,7 +117,7 @@ The app never uses a Claude key of its own. A user who saves their Claude API ke
 
 The `Dockerfile` runs on any container host and listens on the `PORT` it's given (8000 by default). The database must be a replica set; a MongoDB Atlas cluster already is one. Set:
 
-- `MONGO_DB_URI`: the database's connection string.
+- `MONGO_URI`: the database's connection string.
 - `SECRETS_ENCRYPTION_KEY`: see [Configuration](#configuration). Use a different one from your local key, and keep a copy.
 - `FORWARDED_ALLOW_IPS`: the address of the host's proxy, so limits on log-ins and sign-ups count each visitor and not the proxy. Uvicorn reads it. `*` trusts every sender, which lets a visitor fake their address; the limits per email and in total still hold.
 - `CORS_ALLOWED_ORIGINS`: the web app's URL, e.g. `["https://questline.example.com"]`.
@@ -134,7 +134,7 @@ docker compose up --build
 docker compose run --rm backend python -m scripts.make_superadmin you@example.com
 ```
 
-Compose reads `.env` too, except `MONGO_DB_URI`, which it points at its own MongoDB.
+Compose reads `.env` too, except `MONGO_URI`, which it points at its own MongoDB.
 
 ## Configuration
 
@@ -142,7 +142,7 @@ Set these in the environment or in the git-ignored `.env` file (start from `.env
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MONGO_DB_URI` | `mongodb://localhost:27017` | MongoDB connection string |
+| `MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string |
 | `MONGO_DB_NAME` | `questline` | Database name |
 | `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000"]` | Web app origins allowed to call the API, as a JSON list |
 | `SECRETS_ENCRYPTION_KEY` | none, required | Encrypts saved Claude keys and webhook secrets. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. If it's lost or changed, everyone has to save theirs again. |

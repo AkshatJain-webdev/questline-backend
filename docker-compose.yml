@@ -21,7 +21,7 @@ services:
       - "8000:8000"
     env_file: .env
     environment:
-      MONGO_DB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
     depends_on:
       mongo:
         condition: service_healthy
