@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from bson import ObjectId
 from fastapi import FastAPI
 from pymongo import ASCENDING, AsyncMongoClient
 from pymongo.asynchronous.client_session import AsyncClientSession
@@ -16,6 +17,10 @@ db = client[settings.MONGO_DB_NAME]
 
 # Set inside transaction(); AppDBModel passes it to every call so they all join the transaction.
 current_session: ContextVar[AsyncClientSession | None] = ContextVar("current_session", default=None)
+
+
+# Whose data AppDBModel reads and writes. Set from the login on each request, and by scripts.
+current_user_id: ContextVar[ObjectId | None] = ContextVar("current_user_id", default=None)
 
 
 # Commits if the block finishes, aborts if it raises.
@@ -41,22 +46,39 @@ async def create_indexes() -> None:
     await db["login_tokens"].create_index("user_id")
     # MongoDB deletes expired logins itself.
     await db["login_tokens"].create_index("expires_at", expireAfterSeconds=0)
-    await db["nodes"].create_index("slug", unique=True)
-    await db["nodes"].create_index("goal_id")
+    # Every query on owned data filters by user_id, so these all start with it.
+    await db["goals"].create_index("user_id")
+    await db["nodes"].create_index([("user_id", ASCENDING), ("slug", ASCENDING)], unique=True)
+    await db["nodes"].create_index([("user_id", ASCENDING), ("goal_id", ASCENDING)])
     # Also serves lookups by node_id alone (index prefix), so node_id gets no index of its own.
     await db["prerequisites"].create_index(
-        [("node_id", ASCENDING), ("prerequisite_node_id", ASCENDING)], unique=True
+        [("user_id", ASCENDING), ("node_id", ASCENDING), ("prerequisite_node_id", ASCENDING)],
+        unique=True,
     )
-    await db["prerequisites"].create_index("prerequisite_node_id")
-    await db["work_sessions"].create_index("logged_at")
-    await db["changesets"].create_index("created_at")
-    await db["questions"].create_index("node_id")
-    await db["attempts"].create_index("grade")
-    await db["review_states"].create_index("node_id", unique=True)
-    await db["review_states"].create_index("due_at")
-    await db["evidence"].create_index("node_id")
+    await db["prerequisites"].create_index(
+        [("user_id", ASCENDING), ("prerequisite_node_id", ASCENDING)]
+    )
+    await db["work_sessions"].create_index([("user_id", ASCENDING), ("logged_at", ASCENDING)])
+    await db["changesets"].create_index([("user_id", ASCENDING), ("created_at", ASCENDING)])
+    await db["questions"].create_index([("user_id", ASCENDING), ("node_id", ASCENDING)])
+    await db["knowledge_tests"].create_index([("user_id", ASCENDING), ("node_ids", ASCENDING)])
+    await db["attempts"].create_index([("user_id", ASCENDING), ("grade", ASCENDING)])
+    await db["review_states"].create_index(
+        [("user_id", ASCENDING), ("node_id", ASCENDING)], unique=True
+    )
+    await db["review_states"].create_index([("user_id", ASCENDING), ("due_at", ASCENDING)])
+    await db["evidence"].create_index([("user_id", ASCENDING), ("node_id", ASCENDING)])
+    await db["interviews"].create_index([("user_id", ASCENDING), ("round_date", ASCENDING)])
+    await db["llm_calls"].create_index([("user_id", ASCENDING), ("created_at", ASCENDING)])
+    await db["user_settings"].create_index("user_id", unique=True)
     await db["bandit_arms"].create_index(
-        [("goal_id", ASCENDING), ("focus", ASCENDING), ("hour_bucket", ASCENDING)], unique=True
+        [
+            ("user_id", ASCENDING),
+            ("goal_id", ASCENDING),
+            ("focus", ASCENDING),
+            ("hour_bucket", ASCENDING),
+        ],
+        unique=True,
     )
 
 

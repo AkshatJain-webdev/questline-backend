@@ -10,8 +10,6 @@ class Settings(BaseSettings):
     MONGO_DB_NAME: str = "questline"
     # Set as a JSON list in the environment, e.g. ["https://app.example.com"].
     CORS_ALLOWED_ORIGINS: list[str] = ["http://localhost:3000"]
-    # When set, every /api request needs "Authorization: Bearer <token>". Always set it in a deploy.
-    API_TOKEN: str | None = None
     # When set, MCP is served at /mcp/<secret> instead of /mcp.
     MCP_PATH_SECRET: str | None = None
     # Host headers MCP accepts, against DNS rebinding; a deploy adds its public host name.

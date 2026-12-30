@@ -3,7 +3,7 @@ from typing import ClassVar
 from app.models.base import AppDBModel
 
 
-# Settings the user changes in the app; there is one document. Deploy settings live in config.py.
+# Settings the user changes in the app; each user has one document. Deploy settings live in config.py.
 class UserSettings(AppDBModel):
     COLLECTION: ClassVar[str] = "user_settings"
 

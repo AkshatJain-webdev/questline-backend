@@ -7,7 +7,7 @@ from app.api.auth import require_github_signature
 from app.services import github
 from app.services.github import PushedCommit, PushResult
 
-# GitHub can't send the API token, so its signature is checked instead.
+# GitHub can't log in, so its signature is checked instead.
 router = APIRouter(
     prefix="/webhooks", tags=["webhooks"], dependencies=[Depends(require_github_signature)]
 )

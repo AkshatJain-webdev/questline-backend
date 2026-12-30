@@ -19,6 +19,7 @@ class UserStatus(StrEnum):
 
 class User(AppDBModel):
     COLLECTION: ClassVar[str] = "users"
+    HAS_OWNER: ClassVar[bool] = False
 
     email: Email
     password_hash: str

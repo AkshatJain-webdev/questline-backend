@@ -1,8 +1,9 @@
+import argparse
 import asyncio
 import json
 from pathlib import Path
 
-from app.db import client, create_indexes
+from app.db import client, create_indexes, current_user_id
 from app.models.attempt import Attempt
 from app.models.evidence import Evidence
 from app.models.goal import Goal
@@ -11,6 +12,7 @@ from app.models.node import Node
 from app.models.prerequisite import Prerequisite
 from app.models.question import Question
 from app.models.review_state import ReviewState
+from app.models.user import User
 from app.models.work_session import WorkSession
 from app.services.goals import create_goal
 from app.services.nodes import create_node
@@ -19,10 +21,15 @@ from app.services.prerequisites import add_prerequisite
 SEED_PATH = Path(__file__).with_name("interview_prep.json")
 
 
-async def main() -> None:
+async def main(email: str) -> None:
     try:
         await create_indexes()
-        # Wipes the old data first, so the script can be rerun.
+        user = await User.find_one({"email": email.lower()})
+        if user is None:
+            raise SystemExit(f"No account has the email {email}; sign up on the site first")
+        current_user_id.set(user.id)
+
+        # Wipes this account's old data first, so the script can be rerun.
         await Evidence.delete_many({})
         await Attempt.delete_many({})
         await KnowledgeTest.delete_many({})
@@ -70,4 +77,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(
+        description="Replace an account's goals and everything on them with the starter roadmap."
+    )
+    parser.add_argument("email")
+    asyncio.run(main(parser.parse_args().email))

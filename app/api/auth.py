@@ -7,6 +7,7 @@ from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import settings
+from app.db import current_user_id
 from app.models.user import User
 from app.services import accounts
 from app.services.errors import ForbiddenError, UnauthorizedError
@@ -25,10 +26,12 @@ async def get_login_token(
 LoginTokenHeader = Annotated[str, Depends(get_login_token)]
 
 
+# Everything the request does afterwards reads and writes this user's data.
 async def require_login(token: LoginTokenHeader) -> User:
     user = await accounts.get_user_by_login_token(token)
     if user is None:
         raise UnauthorizedError("Your login has ended; log in again")
+    current_user_id.set(user.id)
     return user
 
 
@@ -42,14 +45,6 @@ async def require_superadmin(user: LoggedInUser) -> User:
 
 
 Superadmin = Annotated[User, Depends(require_superadmin)]
-
-
-async def require_api_token(authorization: Annotated[str | None, Header()] = None) -> None:
-    if settings.API_TOKEN is None:
-        return
-    expected = f"Bearer {settings.API_TOKEN}".encode()
-    if authorization is None or not secrets.compare_digest(authorization.encode(), expected):
-        raise UnauthorizedError("Log in with the API token")
 
 
 # GitHub signs the raw body with the secret entered on the webhook's page.

@@ -24,7 +24,7 @@ from app.api import (
     webhooks,
     work_sessions,
 )
-from app.api.auth import require_api_token
+from app.api.auth import require_login
 from app.config import settings
 from app.db import client
 from app.db import lifespan as db_lifespan
@@ -57,7 +57,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-api_router = APIRouter(prefix="/api", dependencies=[Depends(require_api_token)])
+api_router = APIRouter(prefix="/api", dependencies=[Depends(require_login)])
 api_router.include_router(changesets.router)
 api_router.include_router(daily_brief.router)
 api_router.include_router(evidence.router)
