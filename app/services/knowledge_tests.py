@@ -110,7 +110,7 @@ async def add_questions(
 async def _generate_questions(
     node: Node, goal: Goal, user_settings: UserSettings
 ) -> list[Question]:
-    assert user_settings.anthropic_api_key is not None
+    assert user_settings.llm_api_key is not None
     node_text = (
         f"Goal: {goal.title}\nNode: {node.title}\nDescription: {node.description}\n"
         f"Done criteria: {node.done_criteria}\nTags: {', '.join(node.tags) or 'none'}"
@@ -120,7 +120,8 @@ async def _generate_questions(
         "generate_questions_v1",
         node_text,
         GeneratedQuestions,
-        user_settings.anthropic_api_key,
+        user_settings.llm_api_key,
+        user_settings.current_llm_model,
         user_settings.llm_monthly_cap_usd,
     )
     return await add_questions(node.id, generated.questions, QuestionAuthor.LLM)
@@ -146,7 +147,7 @@ async def _ensure_questions(nodes: list[Node]) -> list[Question]:
     questions = await Question.find({"node_id": {"$in": node_ids}})
 
     user_settings = await get_user_settings()
-    if user_settings.anthropic_api_key is not None:
+    if user_settings.llm_api_key is not None:
         goals_by_id = {
             goal.id: goal
             for goal in await Goal.find({"_id": {"$in": [node.goal_id for node in nodes]}})
@@ -327,7 +328,7 @@ async def _grade_with_llm(
     questions_by_id: dict[ObjectId, Question],
     user_settings: UserSettings,
 ) -> list[AnswerGrade]:
-    assert user_settings.anthropic_api_key is not None
+    assert user_settings.llm_api_key is not None
     waiting = [result for result in results if result.score is None]
     answers_text = json.dumps(
         [
@@ -346,7 +347,8 @@ async def _grade_with_llm(
         "grade_explain_answers_v1",
         answers_text,
         LlmGrades,
-        user_settings.anthropic_api_key,
+        user_settings.llm_api_key,
+        user_settings.current_llm_model,
         user_settings.llm_monthly_cap_usd,
     )
     if {grade.question_id for grade in graded.grades} != {result.question_id for result in waiting}:
@@ -383,7 +385,7 @@ async def submit_attempt(knowledge_test_id: ObjectId, answers: dict[str, str]) -
     await Attempt.insert(attempt)
 
     user_settings = await get_user_settings()
-    if user_settings.anthropic_api_key is not None and any(
+    if user_settings.llm_api_key is not None and any(
         result.score is None for result in results
     ):
         try:

@@ -113,6 +113,8 @@ Each delivery's response on that page lists the nodes it attached commits to and
 
 The app never uses a Claude key of its own. A user who saves their Claude API key in Settings gets questions generated and explain answers graded in the app, within a monthly cap. Without a key, their assistant connected over MCP (Claude, ChatGPT, Copilot or any MCP client) writes questions with `add_questions` and grades answers with `list_ungraded_answers` and `grade_answers`. The saved key is stored encrypted in the database and never sent to the browser.
 
+Each user chooses their Claude model in Settings. The models and their prices are listed in `app/llm/catalog.py`. Update the prices there when they change; they are only used to estimate spend.
+
 ## Deploy
 
 The `Dockerfile` runs on any container host and listens on the `PORT` it's given (8000 by default). The database must be a replica set; a MongoDB Atlas cluster already is one. Set:
@@ -145,7 +147,5 @@ Set these in the environment or in the git-ignored `.env` file (start from `.env
 | `MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string |
 | `MONGO_DB_NAME` | `questline` | Database name |
 | `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000"]` | Web app origins allowed to call the API, as a JSON list |
-| `SECRETS_ENCRYPTION_KEY` | none, required | Encrypts saved Claude keys and webhook secrets. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. If it's lost or changed, everyone has to save theirs again. |
+| `SECRETS_ENCRYPTION_KEY` | none, required | Encrypts saved API keys and webhook secrets. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. If it's lost or changed, everyone has to save theirs again. |
 | `MCP_ALLOWED_HOSTS` | `["127.0.0.1:*", "localhost:*", "[::1]:*"]` | `Host` headers MCP accepts, as a JSON list; add the deploy's public host name |
-| `LLM_MODEL` | `claude-haiku-5-5` | Claude model for generating questions and grading, with the key each user saves in Settings |
-| `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION` | `0.10`, `0.50` | That model's prices, for the monthly spend and cap |

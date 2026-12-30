@@ -169,7 +169,7 @@ class SplitProposal(BaseModel):
 async def propose_split(node_id: ObjectId) -> Changeset:
     node = await get_node(node_id)
     user_settings = await get_user_settings()
-    if user_settings.anthropic_api_key is None:
+    if user_settings.llm_api_key is None:
         raise ConflictError(
             "Add your Claude API key in Settings, or ask an assistant connected to Questline "
             "to propose a split"
@@ -185,7 +185,8 @@ async def propose_split(node_id: ObjectId) -> Changeset:
         "split_node_v1",
         node_text,
         SplitProposal,
-        user_settings.anthropic_api_key,
+        user_settings.llm_api_key,
+        user_settings.current_llm_model,
         user_settings.llm_monthly_cap_usd,
     )
     ops: list[Operation] = [

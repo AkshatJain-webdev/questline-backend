@@ -2,7 +2,6 @@ import argparse
 import asyncio
 
 from app.db import client, create_indexes, db
-from app.encryption import encrypt
 from app.models.user import User, UserStatus
 
 OWNED_COLLECTIONS = [
@@ -46,19 +45,6 @@ async def drop_old_indexes() -> None:
             await db[collection].drop_index(index)
 
 
-# Keys saved before they were encrypted.
-async def encrypt_claude_keys() -> None:
-    async for user_settings in db["user_settings"].find({"anthropic_api_key": {"$exists": True}}):
-        key = user_settings["anthropic_api_key"]
-        await db["user_settings"].update_one(
-            {"_id": user_settings["_id"]},
-            {
-                "$set": {"encrypted_anthropic_api_key": encrypt(key) if key else None},
-                "$unset": {"anthropic_api_key": ""},
-            },
-        )
-
-
 async def main(email: str) -> None:
     try:
         user = await User.find_one({"email": email.lower()})
@@ -72,7 +58,6 @@ async def main(email: str) -> None:
             )
             if assigned.modified_count > 0:
                 print(f"Assigned {assigned.modified_count} {collection}")
-        await encrypt_claude_keys()
         await drop_old_indexes()
         await create_indexes()
 

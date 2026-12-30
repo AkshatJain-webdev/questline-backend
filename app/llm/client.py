@@ -4,7 +4,7 @@ from pathlib import Path
 import anthropic
 from pydantic import BaseModel, ValidationError
 
-from app.config import settings
+from app.llm.catalog import LlmModel, LlmProvider
 from app.models.llm_call import LlmCall
 from app.services.errors import ConflictError
 
@@ -17,15 +17,15 @@ async def spend_this_month_usd() -> float:
     return sum(call.cost_usd for call in calls)
 
 
-async def _log_call(purpose: str, usage: anthropic.types.Usage) -> None:
+async def _log_call(purpose: str, model: LlmModel, usage: anthropic.types.Usage) -> None:
     cost_usd = (
-        usage.input_tokens * settings.LLM_INPUT_USD_PER_MILLION
-        + usage.output_tokens * settings.LLM_OUTPUT_USD_PER_MILLION
+        usage.input_tokens * model.input_usd_per_million
+        + usage.output_tokens * model.output_usd_per_million
     ) / 1_000_000
     await LlmCall.insert(
         LlmCall(
             purpose=purpose,
-            model=settings.LLM_MODEL,
+            model=model.id,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             cost_usd=cost_usd,
@@ -34,13 +34,15 @@ async def _log_call(purpose: str, usage: anthropic.types.Usage) -> None:
     )
 
 
-# Checks a key by looking up the configured model, which costs nothing.
-async def check_api_key(api_key: str) -> None:
+# Checks a key by looking up the chosen model, which costs nothing.
+async def check_api_key(provider: LlmProvider, api_key: str, model: LlmModel) -> None:
     client = anthropic.AsyncAnthropic(api_key=api_key)
     try:
-        await client.models.retrieve(settings.LLM_MODEL)
+        await client.models.retrieve(model.id)
     except anthropic.AuthenticationError:
         raise ConflictError("Claude refused this API key") from None
+    except (anthropic.NotFoundError, anthropic.PermissionDeniedError):
+        raise ConflictError(f"This API key can't use {model.id}") from None
     except anthropic.APIStatusError as error:
         raise ConflictError(f"Couldn't check the key with Claude: {error.message}") from None
     except anthropic.APIConnectionError:
@@ -54,6 +56,7 @@ async def complete_json[OutputModel: BaseModel](
     user_content: str,
     output_model: type[OutputModel],
     api_key: str,
+    model: LlmModel,
     monthly_cap_usd: float,
 ) -> OutputModel:
     if await spend_this_month_usd() >= monthly_cap_usd:
@@ -71,7 +74,7 @@ async def complete_json[OutputModel: BaseModel](
         )
         try:
             response = await client.messages.parse(
-                model=settings.LLM_MODEL,
+                model=model.id,
                 max_tokens=16000,
                 system=system,
                 messages=[{"role": "user", "content": content}],
@@ -87,7 +90,7 @@ async def complete_json[OutputModel: BaseModel](
         except anthropic.APIConnectionError:
             raise ConflictError("Couldn't reach Claude; try again") from None
 
-        await _log_call(purpose, response.usage)
+        await _log_call(purpose, model, response.usage)
         if response.stop_reason == "refusal":
             raise ConflictError("Claude declined this request")
         if response.stop_reason == "end_turn" and response.parsed_output is not None:
